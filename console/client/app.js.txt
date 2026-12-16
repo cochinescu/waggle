@@ -2041,7 +2041,7 @@
         chatDemo, demoIntro,
       }, {
         $, activeF, ago, allSites, api, bars, clock, closeFM, closeMenu,
-        color, ctry, dk, esc, flag, fmt, hh, isDemo, lparts,
+        color, ctry, dk, esc, flag, fmt, fSel, hh, isDemo, lparts,
         mark, nextRoom, nice, pEst, render, reserve, siteLink, sizes, source,
         todayOf,
       }));

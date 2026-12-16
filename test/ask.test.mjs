@@ -229,3 +229,16 @@ test("lookup sampling: totals and rows are labelled per period, from the weighte
   out = await ask1([{ d: "2026-11-29", views: 4, visits: 3, sx: 5 }, { d: "2026-12-01", views: 1, visits: 1, sx: 0 }], "How did blog /pricing do today?");
   assert.doesNotMatch(out, /rows below are a sample/);
 });
+
+test("Ask names each value of a multi-value Visits filter on its own", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { runInNewContext } = await import("node:vm");
+  const src = readFileSync(new URL("../console/client/ask.js.txt", import.meta.url), "utf8");
+  const code = src.slice(src.indexOf("  const ORDER ="), src.indexOf("  // …and only labels with real traffic"));
+  const askVals = runInNewContext(code + "\naskVals", { ctry: (c) => ({ US: "United States", DE: "Germany" })[c] || c });
+  assert.equal(askVals("fp", ["/pricing", "/docs"]), "/pricing or /docs"); // was “/pricing/docs”
+  assert.equal(askVals("fr", ["a.com", "(direct)", "utm:news"]), "a.com or Direct or utm:news");
+  assert.equal(askVals("fc", ["US", "DE"]), "United States or Germany");
+  assert.equal(askVals("fp", ["/a,b"]), "/ab"); // a comma inside one value is still reduced to safe characters
+  assert.equal(askVals("fp", ["/1", "/2", "/3", "/4", "/5", "/6", "/7"]), "/1 or /2 or /3 or /4 or /5 or 2 more");
+});
