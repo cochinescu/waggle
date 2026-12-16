@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { _resetThrottle, ask, askDay, askHistory, askLookup, askMessages, askRefs, askPaths, askSystem, demoAnswer, matchSites, parseAnswer, safe, siteTokens, trimSentences, wordy } from "../console/src/ask.js";
+import { _resetThrottle, ask, askDay, askHistory, askLookup, askMessages, askRefs, askPaths, askScope, askSystem, demoAnswer, matchSites, parseAnswer, safe, siteTokens, trimSentences, wordy } from "../console/src/ask.js";
 import { sqlFor, usedParams } from "../console/src/query.js";
 import { loadConfig } from "../shared/config.js";
 import { settingsPost } from "../console/src/settings.js";
@@ -241,4 +241,16 @@ test("Ask names each value of a multi-value Visits filter on its own", async () 
   assert.equal(askVals("fc", ["US", "DE"]), "United States or Germany");
   assert.equal(askVals("fp", ["/a,b"]), "/ab"); // a comma inside one value is still reduced to safe characters
   assert.equal(askVals("fp", ["/1", "/2", "/3", "/4", "/5", "/6", "/7"]), "/1 or /2 or /3 or /4 or /5 or 2 more");
+});
+
+test("a pasted address names its site and its page", async () => {
+  assert.deepEqual(askScope("how is https://blog.example.com/pricing doing", SITES), { sites: ["blog.example.com"], paths: ["/pricing"], refs: [] });
+  assert.deepEqual(askScope("HTTP://example.com/docs/setup today", SITES), { sites: ["example.com"], paths: ["/docs/setup"], refs: [] });
+  // asked on another site's page, the address still decides which site is read
+  const calls = [], now = new Date("2026-12-02T12:00:00Z");
+  const env = { DEMO: (name, p) => { calls.push([name, p]); return name === "askDays" ? [{ d: "2026-12-01", views: 2, visits: 1 }] : []; } };
+  const out = await askLookup(env, "how is https://blog.example.com/pricing doing", cfg(), now, { site: "example.com" });
+  const rows = calls.find((c) => c[0] === "askRows")[1];
+  assert.equal(rows.s0, "blog.example.com"); assert.equal(rows.p0, "/pricing");
+  assert.match(out, /filter: site blog\.example\.com; page \/pricing/);
 });
