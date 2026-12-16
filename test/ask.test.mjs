@@ -254,3 +254,13 @@ test("a pasted address names its site and its page", async () => {
   assert.equal(rows.s0, "blog.example.com"); assert.equal(rows.p0, "/pricing");
   assert.match(out, /filter: site blog\.example\.com; page \/pricing/);
 });
+
+test("lookup sampling: a sampled today does not label yesterday's rows a sample", async () => {
+  const now = new Date("2026-12-02T12:00:00Z");
+  const days = [{ d: "2026-12-01", views: 4, visits: 3, sx: 0 }, { d: "2026-12-02", views: 9, visits: 9, sx: 4 }];
+  const env = { DEMO: (name) => (name === "askRefs" ? [] : name === "askDays" ? days : [{ t: "2026-12-01 10:00:00", site: "blog.example.com", path: "/pricing", ref: "", utm: "", country: "US", device: "desktop", browser: "Chrome", visit: "1" }]) };
+  const out = await askLookup(env, "How did blog /pricing do yesterday?", cfg(), now);
+  assert.match(out, /rows from 2026-12-01 only/); assert.match(out, /weighted estimates/); assert.doesNotMatch(out, /rows below are a sample/);
+  assert.match(await askLookup(env, "How did blog /pricing do today?", cfg(), now), /rows below are a sample/);
+  assert.match(await askLookup(env, "blog /pricing today vs yesterday?", cfg(), now), /rows below are a sample/);
+});

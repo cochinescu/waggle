@@ -145,7 +145,8 @@ export async function askLookup(env, q, cfg, now = new Date(), o = {}) {
   const at = (t) => { const x = sqlTimestamp(t, true); return !x || isNaN(x) ? "?" : tf.format(x); };
   const filter = [sites.length && "site " + sites.join(" or "), refs.length && "source " + refs.join(" or "), paths.length && "page " + paths.join(" or ")].filter(Boolean).join("; ");
   // Sampling, per period: the 92-day totals, and the days the rows below come from.
-  const rowFrom = dayOf(new Date(day ? day.start : d(30)), tz), rowTo = dayOf(new Date(day ? day.end : end), tz);
+  // day.end is exclusive: for “yesterday” it is today's first instant, and today is not among the rows.
+  const rowFrom = dayOf(new Date(day ? day.start : d(30)), tz), rowTo = dayOf(new Date(day ? Date.parse(day.end) - 1 : end), tz);
   const estTotals = days.some((x) => +x.sx > 0), estRows = days.some((x) => +x.sx > 0 && x.d >= rowFrom && x.d <= rowTo);
   const head = `LOOKUP (filter: ${filter}${day ? "; rows from " + day.day + " only" : ""}; ${estTotals ? "Cloudflare sampled part of this period under heavy traffic: the visit and page view totals are weighted estimates, say “about”" : "exact data"}${estRows ? "; the rows below are a sample, not every page view" : ""}, ${who(cfg)}’s own visits and tests excluded, times ${tz}):`;
   const ds = days.filter((x) => +x.views > 0).sort((a, b) => (a.d < b.d ? -1 : 1));
