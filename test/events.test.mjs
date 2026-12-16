@@ -330,3 +330,13 @@ test("the empty Funnels screen picks A (events), D (pages only) or the simple st
   const lone = [{ t: "2026-12-05 10:00:00", path: "/", event: "", person: "p1", d: "2026-12-05", visit: "1" }];
   assert.equal(funnelStart(funnelRows(lone, [], x, "2026-12-10")), null);
 });
+
+test("an event-to-event suggestion follows the order people did the two events in", () => {
+  const d = "2026-12-02", at = (off, person, key) => ({ t: Date.parse(d) + off, d, person, path: "/x", event: key, visit: "", country: "GB", device: "desktop" });
+  const offered = (rows) => funnelSuggestions(funnelRows(rows, [], x, "2026-12-10")).map((s) => [s.name, s.counts]);
+  // equal totals list checkout before signup by name, but everyone signed up first: was no suggestion at all
+  assert.deepEqual(offered(["a", "b", "c"].flatMap((p) => [at(1, p, "signup"), at(2, p, "checkout")])), [["signup → checkout", [3, 3]]]);
+  // payment has more hits, yet three people started a trial first and one did the reverse: was “payment → trial”
+  const rows = [...["a", "b", "c"].flatMap((p) => [at(1, p, "trial"), at(2, p, "payment")]), at(1, "d", "payment"), at(2, "d", "trial"), at(1, "e", "payment"), at(1, "f", "payment")];
+  assert.deepEqual(offered(rows), [["trial → payment", [4, 3]]]);
+});

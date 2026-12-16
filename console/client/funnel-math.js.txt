@@ -194,15 +194,21 @@ export function funnelCatalog(data, step) {
 
 export function funnelSuggestions(data) {
   const list = funnelCatalog(data), pages = list.filter((s) => s.kind === "page").slice(0, 4), events = list.filter((s) => s.kind === "event").slice(0, 6);
+  const shell = (steps) => ({ name: steps.map((s) => s.name).join(" → ").slice(0, 72), steps, count: "people",
+    within: data.tail.some((r) => r.event === steps[1].key && r.age > 0) ? 7 : 0 });
   const shells = [];
   const signup = events.find((s) => s.key === "signup"), paid = events.find((s) => s.key === "paid");
   if (signup && paid) shells.push([signup, paid]);
   for (const e of events) for (const p of pages) shells.push([p, e]);
   if (pages.length > 1) shells.push(pages.slice(0, 2));
-  if (events.length > 1 && !shells.some((s) => s[0] === events[0] && s[1] === events[1])) shells.push(events.slice(0, 2));
+  // The two busiest events, in the order people did them: their totals (and, on a tie, their names) don't say which came first.
+  const [a, b] = events;
+  if (b && !shells.some((s) => [a, b].includes(s[0]) && [a, b].includes(s[1]))) {
+    const n = (steps) => funnelStats(data, shell(steps)).counts[1];
+    shells.push(n([b, a]) > n([a, b]) ? [b, a] : [a, b]);
+  }
   return shells.slice(0, 12).map((steps, i) => {
-    const f = { name: steps.map((s) => s.name).join(" → ").slice(0, 72), steps, count: "people",
-      within: data.tail.some((r) => r.event === steps[1].key && r.age > 0) ? 7 : 0 };
+    const f = shell(steps);
     const stats = funnelStats(data, f);
     return { ...f, counts: stats.counts, score: i === 0 && signup && paid ? Infinity : stats.counts[1] };
   }).filter((f) => f.score > 0).sort((a, b) => b.score - a.score).slice(0, 3);
