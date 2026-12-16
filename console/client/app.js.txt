@@ -121,6 +121,8 @@
   // People are an estimate when the range was sampled or some views had no people hash (peopleEst);
   // older responses only carry `sampled`.
   const pEst = (v) => (v.peopleEst != null ? v.peopleEst : v.sampled);
+  // Visits says “exact” or “a sample” only when it knows: with the by-site read failed (no flag, no table) it says neither.
+  const vExact = (V) => (V.sampled ? "a sample (busy range), " : V.sampled === false || V.by ? "exact, " : "");
   const pEstWhy = (v) => (v.sampled ? "About: a sampled range" : "About: some views have no people count");
   const kpi = (l, big, note, viz = "", dl = "") => `<div class="card kpi rv"><div class="lab">${l}</div><div class="bigrow"><div class="big">${big}</div>${dl}</div><div class="note">${note}</div>${viz}</div>`;
 
@@ -728,7 +730,7 @@
       return out.map((o) => `<h4>${o.l}</h4>${o.ss.map(srow).join("")}`).join("");
     };
     const empty = V.rows === null ? "Couldn’t load these visits just now." : hasF ? `No visits match these filters ${r.kind === "day" ? (r.includesNow ? "today" : "on " + nice(r.to)) : "in " + esc(rl)}.` : r.includesNow ? "No visits yet. They show here about a minute after they land." : `No visits ${r.kind === "day" ? "on " + nice(r.to) : "in " + esc(rl)}.`;
-    return `<div class="bhead"><div><h1>${esc(r.label)}${live && !hasF ? `<span class="livedot" title="Today, newest first"></span>` : ""}</h1><p class="built">${fromFunnel ? "Visits from this funnel selection" : hasF ? "Filtered" : "Every visit"} over ${esc(rl)} · ${V && V.sampled ? "a sample (busy range)" : "exact"}, cookieless · newest first</p></div></div>
+    return `<div class="bhead"><div><h1>${esc(r.label)}${live && !hasF ? `<span class="livedot" title="Today, newest first"></span>` : ""}</h1><p class="built">${fromFunnel ? "Visits from this funnel selection" : hasF ? "Filtered" : "Every visit"} over ${esc(rl)} · ${vExact(V)}cookieless · newest first</p></div></div>
     ${fbar()}
     <section class="card livetop rv"><div class="m"><div class="hd2">${esc(r.label)}${hasF ? ", filtered" : ""}<span class="dim">${by ? `${cl.length} ${cl.length === 1 ? "country" : "countries"}` : "Couldn’t load this just now"}</span></div>${by ? `<svg id="worldmap-slot"></svg>` : ""}</div>
       <div class="st"><div class="nums n0"><div><b>${fmt(tot)}</b><span>visits, ${esc(rl)}</span></div><div><b>${fmt(views)}</b><span>page views</span></div></div>

@@ -205,3 +205,15 @@ test("the day headline names a busiest hour only when the hours loaded", async (
   assert.equal(h2(null), "17 visits so far"); // the totals read answered, the hours read failed: was “…, busiest at 00:00”
   assert.equal(h2(Array.from({ length: 24 }, (_, i) => ({ visits: i === 9 ? 17 : 0 }))), "17 visits so far, busiest at 09:00");
 });
+
+test("the Visits header says exact or a sample only when the sampling read answered", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { runInNewContext } = await import("node:vm");
+  const src = readFileSync(new URL("../console/client/app.js.txt", import.meta.url), "utf8");
+  const vExact = runInNewContext(src.match(/^  const vExact = .*$/m)[0] + "\nvExact");
+  assert.equal(vExact({ sampled: true, by: [] }), "a sample (busy range), ");
+  assert.equal(vExact({ sampled: false, by: [] }), "exact, ");
+  assert.equal(vExact({ sampled: false, by: null }), "exact, "); // too many rows for the by-site table, sampling still known
+  assert.equal(vExact({ by: [] }), "exact, "); // a funnel selection carries no flag unless sampled
+  assert.equal(vExact({ sampled: undefined, by: null }), ""); // the by-site read failed: was “exact”
+});
