@@ -194,3 +194,14 @@ test("schema 2: a view keeps its collection day after a timezone change (UTC →
   const d = "if(blob14 != '', blob14, formatDateTime(timestamp, '%F', 'Europe/Helsinki'))";
   assert.ok(sqlFor.daily(1, "Europe/Helsinki").query.includes(`${d} >= $dfrom AND ${d} <= $dto`));
 });
+
+test("the day headline names a busiest hour only when the hours loaded", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { runInNewContext } = await import("node:vm");
+  const src = readFileSync(new URL("../console/client/app.js.txt", import.meta.url), "utf8");
+  const code = src.slice(src.indexOf("    const peak ="), src.indexOf("    const heroCard ="));
+  const h2 = (hrs) => runInNewContext(code + "\nh2", { hrs, hourly: hrs ? hrs.map((x) => x.visits) : [], nowH: 23, tot: 17, day: true, days: [], dayWord: "today",
+    r: { includesNow: true }, fmt: String, hh: (h) => String(h).padStart(2, "0") + ":00" });
+  assert.equal(h2(null), "17 visits so far"); // the totals read answered, the hours read failed: was “…, busiest at 00:00”
+  assert.equal(h2(Array.from({ length: 24 }, (_, i) => ({ visits: i === 9 ? 17 : 0 }))), "17 visits so far, busiest at 09:00");
+});
