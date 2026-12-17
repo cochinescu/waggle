@@ -392,7 +392,8 @@ async function settings() {
     }
   } else {
     note("No domains on this account yet. That’s fine: add sites later in Settings.");
-    sites = (await ask("Any sites to count now? Addresses like blog.example.com, or Enter to skip", { kind: "sites", options: [] })).split(/[\s,]+/);
+    const a = await ask("Any sites to count now? Addresses like blog.example.com, or Enter to skip", { kind: "sites", options: [] });
+    sites = a.trim().toLowerCase() === "none" ? [] : a.split(/[\s,]+/); // as at the prompt above, and --sites=none
   }
   sites = [...new Set(sites.map(cleanSite).filter(Boolean))];
   const bad = sites.filter((h) => !validSite(h));

@@ -338,3 +338,15 @@ test("a collector with no address stops setup with the reason before it is deplo
   assert.deepEqual(after.filter(([, cmd]) => cmd === "deploy"), []);
   assert.equal(existsSync(join(f.root, "console/wrangler.jsonc")), false);
 });
+
+test("“none” skips at the sites question, with one domain on the account or none", (t) => {
+  for (const zones of [["solo.example"], []]) {
+    const f = fixture(t);
+    f.scene({ zones });
+    const r = f.raw(["--no-page"], { input: "none\nUTC\n\n" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    if (zones.length) assert.match(r.stdout, /Enter counts it, “none” skips/);
+    assert.deepEqual(JSON.parse(readFileSync(join(f.root, "waggle.config.json"), "utf8")).sites, []);
+    assert.doesNotMatch(r.stdout, /Skipped/);
+  }
+});
