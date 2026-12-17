@@ -25,7 +25,8 @@
 // wrangler's disk log is off for every call (WRANGLER_WRITE_LOGS=false), so it never lands in a log
 // file either. One run per checkout at a time (.waggle-lock).
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -311,11 +312,18 @@ function kvGet(key) {
   if (!v || typeof v !== "object" || !Array.isArray(v.sites)) die("Your stored settings couldn’t be read. Nothing was changed; check the “config” key in the waggle-settings KV store.");
   return v;
 }
+// From a private temp file, not the command line: with funnels the JSON can pass Windows' 32,767-character limit.
 function kvPutConfig(c) {
-  const w = wrangler(["kv", "key", "put", "config", JSON.stringify(c), "--namespace-id", state.settingsKv, "--remote"], { quiet: true });
+  const dir = mkdtempSync(join(tmpdir(), "waggle-")), file = join(dir, "config.json");
+  let w;
+  try {
+    writeFileSync(file, JSON.stringify(c), PRIVATE);
+    const put = (key) => wrangler(["kv", "key", "put", key, "--path", file, "--namespace-id", state.settingsKv, "--remote"], { quiet: true });
+    w = put("config");
+    // The copy a cold collector falls back to in a KV outage (shared/settings.js, BACKUP_KEY); best effort.
+    if (w.ok) put("config:last");
+  } finally { rmSync(dir, { recursive: true, force: true }); } // before die(): process.exit skips finally
   if (!w.ok) die("Couldn’t save your settings to KV. Run setup again.\n" + w.err);
-  // The copy a cold collector falls back to in a KV outage (shared/settings.js, BACKUP_KEY); best effort.
-  wrangler(["kv", "key", "put", "config:last", JSON.stringify(c), "--namespace-id", state.settingsKv, "--remote"], { quiet: true });
 }
 // The domains on this account, as a starting list. Read with wrangler's own login (zone read).
 async function zones() {

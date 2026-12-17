@@ -247,3 +247,18 @@ test("a reinstall starts Ask AI, Agent access and Search Console off, and says s
   const done = JSON.parse(r.stdout.match(/^WAGGLE_DONE (.*)$/m)[1]);
   assert.ok(done.warnings.some((w) => /Ask AI, Agent access and Search Console.*Settings/.test(w)), done.warnings);
 });
+
+test("Settings reach KV from a private file, never as one long command-line argument", (t) => {
+  const f = fixture(t);
+  f.scene({});
+  writeFileSync(join(f.root, "waggle.config.json"), JSON.stringify({ name: "Ada", timezone: "UTC", sites: ["example.com"], funnels: [FUNNEL] }));
+  const r = f.run(["--timezone=UTC"]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const puts = f.argv().filter((a) => a[0] === "kv" && a[1] === "key" && a[2] === "put" && /^config/.test(a[3]));
+  assert.deepEqual(puts.map((a) => a[3]), ["config", "config:last"]);
+  for (const a of puts) {
+    assert.ok(!a.some((x) => x.includes("{")), a.join(" ")); // Windows caps a command line at 32,767 characters
+    assert.equal(existsSync(a[a.indexOf("--path") + 1]), false); // removed once wrangler has read it
+  }
+  assert.equal(f.kv("config").name, "Ada");
+});
