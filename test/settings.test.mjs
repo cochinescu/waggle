@@ -330,10 +330,13 @@ test("salts: an isolate reads its cached salt again after an hour", async () => 
   assert.equal(await who(59), h1); assert.equal(reads, 1); // one KV read an hour, not one per view
   v = "b".repeat(64); // the day's salt was gone and made again: a warm isolate kept hashing with the old one for as long as it lived
   const h2 = await who(61);
-  assert.notEqual(h2, h1); assert.equal(reads, 2);
+  assert.match(h2, /^[0-9a-f]{24}$/); assert.notEqual(h2, h1); assert.equal(reads, 2);
   down = true;
   assert.equal(await who(125), h2); assert.equal(await who(125.5), h2); assert.equal(reads, 3); // KV down: the value it has, one read a minute
+  assert.equal(await who(126.5), h2); assert.equal(reads, 4); // …and read again a minute later, not an hour
   down = false; v = null;
   assert.equal(await who(190), ""); // deleted in KV: not kept in memory either
+  down = true;
+  assert.equal(await who(251), ""); // then KV down: the deleted salt doesn't come back from memory
   _resetSalts();
 });
