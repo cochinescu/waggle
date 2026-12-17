@@ -32,6 +32,10 @@
   const clock = (iso, tz) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(new Date(iso));
   const nice = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
   const hh = (h) => String(h).padStart(2, "0") + ":00";
+  // A site that has never counted: nothing in the range, no last visit, nothing in the 14 days the daily read covers.
+  const neverSeen = (s) => s.views === 0 && !s.last && !Object.values(s.series || {}).some((d) => d.views || d.visits);
+  // A range label inside a sentence: “today”, “last 7 days”, but dates keep their capitals (“10 Dec”, “October 2026”).
+  const lowLabel = (l) => (/^\d/.test(l) || /\d{4}$/.test(l) ? l : l.toLowerCase());
   const W = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const dayParse = (d) => { const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1, dd)); };
   const dayAdd = (d, n) => new Date(dayParse(d).getTime() + n * 864e5).toISOString().slice(0, 10);
@@ -121,10 +125,6 @@
   // People are an estimate when the range was sampled or some views had no people hash (peopleEst);
   // older responses only carry `sampled`.
   const pEst = (v) => (v.peopleEst != null ? v.peopleEst : v.sampled);
-  // A site that has never counted: nothing in the range, no last visit, nothing in the 14 days the daily read covers.
-  const neverSeen = (s) => s.views === 0 && !s.last && !Object.values(s.series || {}).some((d) => d.views || d.visits);
-  // A range label inside a sentence: “today”, “last 7 days”, but dates keep their capitals (“10 Dec”, “October 2026”).
-  const lowLabel = (l) => (/^\d/.test(l) || /\d{4}$/.test(l) ? l : l.toLowerCase());
   const pEstWhy = (v) => (v.sampled ? "About: a sampled range" : "About: some views have no people count");
   const kpi = (l, big, note, viz = "", dl = "") => `<div class="card kpi rv"><div class="lab">${l}</div><div class="bigrow"><div class="big">${big}</div>${dl}</div><div class="note">${note}</div>${viz}</div>`;
 
