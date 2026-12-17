@@ -241,6 +241,9 @@ test("Ask names each value of a multi-value Visits filter on its own", async () 
   assert.equal(askVals("fc", ["US", "DE"]), "United States or Germany");
   assert.equal(askVals("fp", ["/a,b"]), "/ab"); // a comma inside one value is still reduced to safe characters
   assert.equal(askVals("fp", ["/1", "/2", "/3", "/4", "/5", "/6", "/7"]), "/1 or /2 or /3 or /4 or /5 or 2 more");
+  // instruction words split across values are caught on the whole list, as on main
+  assert.equal(askVals("fp", ["/reply+", "/say+:hello"]), "(label)"); // was “/reply or /say:hello”
+  assert.equal(askVals("fp", ["/reply", "/say", "/help"]), "/reply or /say or /help"); // plain paths still named
 });
 
 test("a pasted address names its site and its page", async () => {

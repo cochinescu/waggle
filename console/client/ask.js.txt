@@ -54,7 +54,9 @@ export function askPanel(page, {
   const wordy = (v) => { const raw = String(v || ""); if (!/\s|%20|\+/i.test(raw)) return false; const w = raw.toLowerCase().replace(/%20|\+/g, " ").split(/\s+/).filter(Boolean); return w.length >= 3 && w.some((x) => ORDER.test(x.replace(/[^a-z]/g, ""))); };
   const askSafe = (v, n) => (wordy(v) ? "(label)" : String(v || "").replace(/[^A-Za-z0-9/_.*:-]/g, "").slice(0, n));
   // A filter can hold several values (shared/filters.js): each is named on its own, never run together.
-  const askVals = (k, l) => l.slice(0, 5).map((v) => (k === "fc" ? ctry(v) : k === "fr" && v === "(direct)" ? "Direct" : askSafe(v, 80))).join(" or ") + (l.length > 5 ? ` or ${l.length - 5} more` : "");
+  // The whole list is checked first, as the one string it was before, so instruction words split across
+  // values (“/reply+,/say+:hello”) are still dropped.
+  const askVals = (k, l) => k !== "fc" && wordy(l.join(",")) ? "(label)" : l.slice(0, 5).map((v) => (k === "fc" ? ctry(v) : k === "fr" && v === "(direct)" ? "Direct" : askSafe(v, 80))).join(" or ") + (l.length > 5 ? ` or ${l.length - 5} more` : "");
   // …and only labels with real traffic behind them: a page or source with fewer than 3 views on screen is
   // named generically, so a made-up path or referrer sent a couple of times never reaches the model.
   const ASK_MINV = 3;
