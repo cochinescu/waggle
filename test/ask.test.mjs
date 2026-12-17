@@ -433,3 +433,15 @@ test("sites joined to a source after “from” are sources too", () => {
   // when every site named is after “from”, they are the sites, as one site after “from” is
   assert.deepEqual(askScope("visits from alpha.com and charlie.com", ABC, seen), { sites: ["charlie.com", "alpha.com"], paths: [], refs: [] });
 });
+
+test("a pasted bare address in brackets or quotes names its site", async () => {
+  const AB = ["alpha.com", "bravo.com"];
+  // was no scope: the host read as “bravo.com)”, no site of ours, so an earlier question's site was used
+  assert.deepEqual(askScope("How is (https://bravo.com) today?", AB), { sites: ["bravo.com"], paths: [], refs: [] });
+  assert.deepEqual(askScope("is “https://bravo.com” up?", AB), { sites: ["bravo.com"], paths: [], refs: [] });
+  assert.deepEqual(askScope("is [https://bravo.com:8080] up?", AB).sites, ["bravo.com"]);
+  assert.deepEqual(askScope("How is (https://other.org) today?", AB), { sites: [], paths: [], refs: [] });
+  const env = { DEMO: (name) => (name === "askRefs" ? [] : name === "askDays" ? [{ d: "2026-12-01", views: 2, visits: 1 }] : []) };
+  const out = await askLookup(env, "How is (https://bravo.com) today?", cfg({ sites: AB }), new Date("2026-12-02T12:00:00Z"), { prevs: ["How is alpha.com doing?"] });
+  assert.match(out, /^LOOKUP \(filter: site bravo\.com;/); // was alpha.com, the earlier question's site
+});
