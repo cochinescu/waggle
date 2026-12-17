@@ -119,6 +119,25 @@ test("a live check cut short by a hidden tab reads its two minutes again", async
   assert.ok(r.V.rows.some((x) => x.join("|") === late.join("|")), "the late row is on screen");
 });
 
+test("the live check's page under the oldest row: a full page marks the gap, rows tied at its edge are skipped once", async () => {
+  const key = (x) => x.join("|");
+  const newer = (n) => Array.from({ length: n }, (_, k) => vrow(at(179e3 - k * 1e3), 10 + k)); // 12:00:59 down
+  // 49 new, the oldest read on screen, then 51 late rows under it: the second page is full too, so rows may still be missing
+  const A = vrow(at(90e3), 0), C = vrow(at(60e3), 1); // 11:59:30 and 11:59:00, on screen
+  const lates = Array.from({ length: 51 }, (_, k) => vrow(at(70e3 + k * 100), 100 + k)); // 11:59:10.0 to 11:59:15.0
+  let r = await livePollOver([A, C], [...newer(49), A, ...lates, C]);
+  assert.equal(r.V.rows.length, 2 + 49 + 50);
+  assert.equal(r.V.gapAfter, key(lates.slice().reverse()[49]));
+  // two rows tied at the oldest instant read, both on screen: the page under them skips both, so neither comes twice
+  const A2 = vrow(at(90e3), 2), late = vrow(at(70e3), 99);
+  r = await livePollOver([A, A2, C], [...newer(48), A, A2, late, C], { visits: { by: [["a.com", "DE", 3, 3]] } });
+  assert.equal(r.reads[1].off, 2);
+  assert.equal(r.V.rows.length, 3 + 48 + 1);
+  assert.equal(new Set(r.V.rows.map(key)).size, r.V.rows.length);
+  assert.deepEqual(r.V.by, [["a.com", "DE", 52, 52]]); // each new row once in the totals too
+  assert.equal(r.V.gapAfter, undefined);
+});
+
 const fsrc = readFileSync(new URL("../console/client/funnel-views.js.txt", import.meta.url), "utf8");
 const fline = (start) => { const m = fsrc.match(new RegExp("^ *" + start + ".*$", "m")); assert.ok(m, `funnel-views.js.txt has no line starting ${start}`); return m[0]; };
 
