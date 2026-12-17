@@ -112,7 +112,7 @@ export function funnelViews(page, {
   function funnelView(v) {
     const f = draft || fPick(v);
     document.body.classList.toggle("funnel-editing", !!draft);
-    if (!v.all.length) return `<div class="fv">${fHeader(v, null)}<section class="card state"><h3>Add a site first</h3><p>Funnels use pages and events from one site.</p><div class="acts"><a class="btn" href="${esc(link({ ...page.query, v: "settings", site: "" }))}" data-nav>Settings</a></div></section></div>`;
+    if (!v.all.length) return `<div class="fv">${fHeader(v, null)}<section class="card state"><h3>Add a site first</h3><p>Funnels use pages and events from one site.</p><div class="acts"><a class="btn" href="${esc(link({ ...page.query, ...Object.fromEntries(LFK.map(([k]) => [k, ""])), v: "settings", site: "" }))}" data-nav>Settings</a></div></section></div>`;
     if (!f) {
       fStart = v.funnel ? FUNNEL.funnelStart(v.funnel) : null;
       if (fStart) fStart = { ...fStart, name: fSuggestName(fStart.steps), steps: fStart.steps.map((x) => ({ ...x, name: fStepName(x) })) };

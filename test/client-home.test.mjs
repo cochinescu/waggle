@@ -91,3 +91,18 @@ test("the live check marks a gap only when visits may really be missing", async 
   r = await livePollOver(shown, [...newer(49), shown[0], late, shown[1]], { fail: true });
   assert.equal(r.V.gapAfter, key(shown[0]));
 });
+
+const fsrc = readFileSync(new URL("../console/client/funnel-views.js.txt", import.meta.url), "utf8");
+const fline = (start) => { const m = fsrc.match(new RegExp("^ *" + start + ".*$", "m")); assert.ok(m, `funnel-views.js.txt has no line starting ${start}`); return m[0]; };
+
+test("Funnels' Settings button keeps the range and drops the Visits filters, as the dock does", () => {
+  const ln = fline("if \\(!v\\.all\\.length\\) return ");
+  const keys = [...src.slice(src.indexOf("  const LFK = ["), src.indexOf("  const MULTI = ")).matchAll(/^ {4}\["(\w+)"/gm)].map((m) => [m[1]]);
+  const view = runInNewContext([line("const KEEP = "), line("const qs = "), line("const link = ")].join("\n") + `\n(v) => { ${ln} }`, { LFK: keys, URLSearchParams, esc: (s) => s, fHeader: () => "",
+    page: { query: { v: "funnels", r: "7d", fc: "DE", fp: "/pricing", fid: "f1" } } });
+  const dock = src.match(/\$\("#dsettings"\)\.href = (link\(\{[^}]*\}\))/);
+  assert.ok(dock, "app.js.txt has no dock Settings link");
+  const want = runInNewContext([line("const KEEP = "), line("const qs = "), line("const link = ")].join("\n") + "\nconst nof = Object.fromEntries(LFK.map(([k]) => [k, \"\"]));\n" + dock[1], { LFK: keys, URLSearchParams, q: { v: "funnels", r: "7d", fc: "DE", fp: "/pricing", fid: "f1" } });
+  assert.equal(want, "?r=7d&v=settings&fid=f1");
+  assert.match(view({ all: [] }), new RegExp(`href="${want.replace(/[?]/g, "\\?")}"`)); // was ?r=7d&v=settings&fp=%2Fpricing&fc=DE&fid=f1 (and before this PR, a fixed /?v=settings)
+});
