@@ -326,7 +326,8 @@ test("a first deploy that made nothing never makes a later, adopted collector th
   assert.match(r.stdout, /WAGGLE_NEED adopt/);
   r = f.run([...ARGS, "--adopt"]);
   assert.equal(f.scene().collectorDev, false, r.stdout); // its workers.dev address stays off
-  assert.doesNotMatch(r.stdout, /WAGGLE_DONE/);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /WAGGLE_FAIL Waggle can’t tell the collector’s address/);
 });
 
 test("an install begun under the previous release never switches on a collector's workers.dev address it can't place", (t) => {
@@ -363,7 +364,8 @@ test("a collector adopted after this release's own install stopped before its de
   assert.match(r.stdout, /WAGGLE_NEED adopt/);
   r = f.run([...ARGS, "--adopt"]);
   assert.equal(f.scene().collectorDev, false, r.stdout);
-  assert.doesNotMatch(r.stdout, /WAGGLE_DONE/);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /WAGGLE_FAIL Waggle can’t tell the collector’s address/);
 });
 
 test("a collector with no address stops setup with the reason before it is deployed", (t) => {
