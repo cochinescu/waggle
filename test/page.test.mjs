@@ -86,3 +86,9 @@ test("a stopped setup leaves no question to answer on the page", () => {
     assert.match(c.els.steps.innerHTML, /failcard/, title);
   }
 });
+
+test("the timezone question lists UTC, which the browser's own list leaves out", () => {
+  const html = client().askHTML({ id: "q", kind: "tz", def: "Europe/London" });
+  assert.match(html, /<option>UTC<\/option>/);
+  assert.match(html, /<option selected>Europe\/London<\/option>/);
+});
