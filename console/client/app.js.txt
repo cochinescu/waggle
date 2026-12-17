@@ -121,6 +121,8 @@
   // People are an estimate when the range was sampled or some views had no people hash (peopleEst);
   // older responses only carry `sampled`.
   const pEst = (v) => (v.peopleEst != null ? v.peopleEst : v.sampled);
+  // Visits says “exact” or “a sample” only when it knows: with the by-site read failed (no flag, no table) it says neither.
+  const vExact = (V) => (V.sampled ? "a sample (busy range), " : V.sampled === false || V.by ? "exact, " : "");
   const pEstWhy = (v) => (v.sampled ? "About: a sampled range" : "About: some views have no people count");
   const kpi = (l, big, note, viz = "", dl = "") => `<div class="card kpi rv"><div class="lab">${l}</div><div class="bigrow"><div class="big">${big}</div>${dl}</div><div class="note">${note}</div>${viz}</div>`;
 
@@ -533,7 +535,7 @@
 
     const peak = hourly.slice(0, nowH + 1).reduce((b, x, i) => (x > hourly[b] ? i : b), 0);
     const h2 = tot == null ? (day ? "Visits per hour" : "Visits per day") : day
-      ? (tot ? `${fmt(tot)} ${tot === 1 ? "visit" : "visits"}${r.includesNow ? " so far" : ""}, busiest at ${hh(peak)}` : r.includesNow ? "Waiting for the first visit" : "No visits " + dayWord)
+      ? (tot ? `${fmt(tot)} ${tot === 1 ? "visit" : "visits"}${r.includesNow ? " so far" : ""}${hrs ? `, busiest at ${hh(peak)}` : ""}` : r.includesNow ? "Waiting for the first visit" : "No visits " + dayWord)
       : `${fmt(tot)} visits, ${fmt(Math.round(tot / Math.max(1, days.length)))} a day`;
     const heroCard = `<div class="card hero rv"><div class="lab"><span>${day ? nice(r.to) : nice(r.first) + " – " + nice(r.last)}</span><span>${day ? "Per hour" : "Per day"}</span></div>
       <h2>${h2}</h2>${day && !v.hours ? `<p class="empty">Couldn’t load the hours just now.</p>` : `<svg id="hchart" role="img" aria-label="Visits over time"></svg>`}
@@ -728,7 +730,7 @@
       return out.map((o) => `<h4>${o.l}</h4>${o.ss.map(srow).join("")}`).join("");
     };
     const empty = V.rows === null ? "Couldn’t load these visits just now." : hasF ? `No visits match these filters ${r.kind === "day" ? (r.includesNow ? "today" : "on " + nice(r.to)) : "in " + esc(rl)}.` : r.includesNow ? "No visits yet. They show here about a minute after they land." : `No visits ${r.kind === "day" ? "on " + nice(r.to) : "in " + esc(rl)}.`;
-    return `<div class="bhead"><div><h1>${esc(r.label)}${live && !hasF ? `<span class="livedot" title="Today, newest first"></span>` : ""}</h1><p class="built">${fromFunnel ? "Visits from this funnel selection" : hasF ? "Filtered" : "Every visit"} over ${esc(rl)} · ${V && V.sampled ? "a sample (busy range)" : "exact"}, cookieless · newest first</p></div></div>
+    return `<div class="bhead"><div><h1>${esc(r.label)}${live && !hasF ? `<span class="livedot" title="Today, newest first"></span>` : ""}</h1><p class="built">${fromFunnel ? "Visits from this funnel selection" : hasF ? "Filtered" : "Every visit"} over ${esc(rl)} · ${vExact(V)}cookieless · newest first</p></div></div>
     ${fbar()}
     <section class="card livetop rv"><div class="m"><div class="hd2">${esc(r.label)}${hasF ? ", filtered" : ""}<span class="dim">${by ? `${cl.length} ${cl.length === 1 ? "country" : "countries"}` : "Couldn’t load this just now"}</span></div>${by ? `<svg id="worldmap-slot"></svg>` : ""}</div>
       <div class="st"><div class="nums n0"><div><b>${fmt(tot)}</b><span>visits, ${esc(rl)}</span></div><div><b>${fmt(views)}</b><span>page views</span></div></div>
@@ -2041,7 +2043,7 @@
         chatDemo, demoIntro,
       }, {
         $, activeF, ago, allSites, api, bars, clock, closeFM, closeMenu,
-        color, ctry, dk, esc, flag, fmt, hh, isDemo, lparts,
+        color, ctry, dk, esc, flag, fmt, fSel, hh, isDemo, lparts,
         mark, nextRoom, nice, pEst, render, reserve, siteLink, sizes, source,
         todayOf,
       }));

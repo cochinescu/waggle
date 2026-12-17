@@ -330,3 +330,65 @@ test("the empty Funnels screen picks A (events), D (pages only) or the simple st
   const lone = [{ t: "2026-12-05 10:00:00", path: "/", event: "", person: "p1", d: "2026-12-05", visit: "1" }];
   assert.equal(funnelStart(funnelRows(lone, [], x, "2026-12-10")), null);
 });
+
+test("an event-to-event suggestion follows the order people did the two events in", () => {
+  const d = "2026-12-02", at = (off, person, key) => ({ t: Date.parse(d) + off, d, person, path: "/x", event: key, visit: "", country: "GB", device: "desktop" });
+  const offered = (rows) => funnelSuggestions(funnelRows(rows, [], x, "2026-12-10")).map((s) => [s.name, s.counts]);
+  // equal totals list checkout before signup by name, but everyone signed up first: was no suggestion at all
+  assert.deepEqual(offered(["a", "b", "c"].flatMap((p) => [at(1, p, "signup"), at(2, p, "checkout")])), [["signup → checkout", [3, 3]]]);
+  // payment has more hits, yet three people started a trial first and one did the reverse: was “payment → trial”
+  const rows = [...["a", "b", "c"].flatMap((p) => [at(1, p, "trial"), at(2, p, "payment")]), at(1, "d", "payment"), at(2, "d", "trial"), at(1, "e", "payment"), at(1, "f", "payment")];
+  assert.deepEqual(offered(rows), [["trial → payment", [4, 3]]]);
+});
+
+test("a pair with a dated event keeps its plain order: no suggestion over 100%", () => {
+  const rows = [], tail = [];
+  for (const [d, path] of [["2026-12-02", "/a"], ["2026-12-03", "/b"]]) {
+    for (const p of ["1", "2", "3", "4", "5"]) rows.push({ t: Date.parse(d) + 1, d, person: d + p, path, event: "", visit: "1", country: "GB", device: "desktop" });
+    rows.push({ t: Date.parse(d) + 2, d, person: d + "1", path, event: "trial", visit: "", country: "GB", device: "desktop" });
+    tail.push({ d, event: "paid", age: 2, n: 1 }, { d, event: "paid", age: 3, n: 1 }, { d, event: "paid", age: 4, n: 2 });
+  }
+  const offered = funnelSuggestions(funnelRows(rows, tail, x, "2026-12-10"));
+  assert.ok(!offered.some((s) => s.name === "trial → paid")); // was offered at [2, 4], “about 200% made it”
+  for (const s of offered) assert.ok(s.counts[1] <= s.counts[0], s.name);
+});
+
+test("no suggested or started funnel shows more people at a later step", () => {
+  const d = "2026-12-02", at = (off, person, key, path = "/x") => ({ t: Date.parse(d) + off, d, person, path, event: key, visit: "", country: "GB", device: "desktop" });
+  const paidTwice = [{ d, event: "paid", age: 1, n: 1 }, { d, event: "paid", age: 1, n: 1 }];
+  // one signup, two dated payments: was signup → paid at [1, 2]
+  for (const s of funnelSuggestions(funnelRows([at(1, "a", "signup")], paidTwice, x, "2026-12-10"))) assert.ok(s.counts[1] <= s.counts[0], s.name);
+  // a linked pair grown by a dated step: was signup → checkout → upgrade at [1, 1, 2]
+  const rows = [at(1, "a", "signup"), at(2, "a", "signup"), at(3, "a", "checkout"), at(1, "b", "checkout")];
+  const start = funnelStart(funnelRows(rows, [{ d, event: "upgrade", age: 1, n: 2 }], x, "2026-12-10"));
+  if (start) assert.ok(start.counts.every((c, i) => i === 0 || c <= start.counts[i - 1]), String(start.counts));
+});
+
+test("a pair with a dated row on any day keeps its plain order, as funnelStats scores it", () => {
+  const d = "2026-12-02", at = (off, person, key) => ({ t: Date.parse(d) + off, d, person, path: "/x", event: key, visit: "", country: "GB", device: "desktop" });
+  const rows = [...["a", "b", "c"].flatMap((p) => [at(1, p, "signup"), at(2, p, "checkout")]), at(1, "d", "checkout"), at(2, "d", "signup"), at(1, "e", "signup")];
+  const offered = funnelSuggestions(funnelRows(rows, [{ d: "2026-11-30", event: "checkout", age: 0, n: 1 }], x, "2026-12-10"));
+  assert.ok(!offered.some((s) => s.name === "checkout → signup"), JSON.stringify(offered.map((s) => [s.name, s.counts]))); // was checkout → signup [4, 1]
+});
+
+test("a started path never divides a dated step by more than its matured cohort, and previews the rate it will show", () => {
+  const at = (d, off, person, key) => ({ t: Date.parse(d) + off, d, person, path: "/x", event: key, visit: "", country: "GB", device: "desktop" });
+  const d = "2026-12-02", up = { d, event: "upgrade", age: 1, n: 1 };
+  // one checkout in a matured cohort, two dated upgrades: was trial → checkout → upgrade [2, 2, 2], “200% made it”
+  const two = funnelStart(funnelRows([at(d, 1, "a", "trial"), at(d, 2, "a", "checkout"), at("2026-12-05", 1, "b", "trial"), at("2026-12-05", 2, "b", "checkout")], [up, up], x, "2026-12-10"));
+  assert.ok(!two.steps.some((s) => s.key === "upgrade"), JSON.stringify(two));
+  // the preview rate is the funnel's own cohort-adjusted rate: was 50% here, 25% once opened
+  const data = funnelRows([at(d, 1, "a", "trial"), at(d, 2, "a", "checkout"), at(d, 1, "b", "trial"), at(d, 1, "c", "checkout")], [up], x, "2026-12-10");
+  const start = funnelStart(data);
+  assert.equal(start.converted, funnelStats(data, start).converted);
+});
+
+test("an event sent both per person and dated in the period keeps its plain order", () => {
+  const d = "2026-12-02", at = (off, person, key) => ({ t: Date.parse(d) + off, d, person, path: "/x", event: key, visit: "", country: "GB", device: "desktop" });
+  const rows = ["a", "b", "c"].flatMap((p) => [at(1, p, "signup"), at(2, p, "checkout")]);
+  const tail = [{ d, event: "signup", age: 0, n: 4 }];
+  const names = (r) => funnelSuggestions(funnelRows(r, tail, x, "2026-12-10")).map((s) => [s.name, s.counts]);
+  assert.deepEqual(names(rows), [["signup → checkout", [3, 3]]]); // was no suggestion (checkout → signup [3, 4], dropped)
+  // two checkout-only people: was checkout → signup [5, 4], a cohort count read as people
+  assert.ok(!names([...rows, at(1, "d", "checkout"), at(1, "e", "checkout")]).some(([n]) => n === "checkout → signup"));
+});
