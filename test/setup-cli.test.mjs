@@ -447,6 +447,35 @@ test("Ctrl+C at a question stops setup and tells the setup page", { skip: proces
   assert.equal(existsSync(join(f.root, ".waggle-lock")), false);
 });
 
+// A real terminal: the question reads it raw, so Ctrl+C arrives as a key for readline, not as a signal.
+const PTY = [
+  "import os, pty, select, sys, time",
+  "root, node = sys.argv[1], sys.argv[2]",
+  "pid, fd = pty.fork()",
+  "if pid == 0:",
+  "    os.chdir(root); os.execv(node, [node, '--import', './fetch.mjs', 'scripts/setup.mjs', '--no-page'])",
+  "buf, t0, sent = b'', time.time(), None",
+  "while time.time() - t0 < 30:",
+  "    if select.select([fd], [], [], 0.2)[0]:",
+  "        try: buf += os.read(fd, 4096)",
+  "        except OSError: pass",
+  "    if sent is None and b'Which should Waggle count' in buf:",
+  "        time.sleep(0.3); os.write(fd, b'\\x03'); sent = time.time()",
+  "    if sent is not None:",
+  "        p, st = os.waitpid(pid, os.WNOHANG)",
+  "        if p: print('EXIT', os.waitstatus_to_exitcode(st)); sys.exit(0)",
+  "        if time.time() - sent > 8: break",
+  "print('RUNNING' if sent else 'NEVER-ASKED'); os.kill(pid, 9)",
+].join("\n");
+test("Ctrl+C at a question in a real terminal stops setup", { skip: process.platform === "win32" && "no pty on Windows" }, (t) => {
+  const f = fixture(t);
+  f.scene({ zones: ["solo.example"] });
+  const r = spawnSync("python3", ["-I", "-c", PTY, f.root, process.execPath], { env: f.env, encoding: "utf8", timeout: 45_000 });
+  if (r.error && r.error.code === "ENOENT") return t.skip("no python3 for a pty");
+  assert.match(r.stdout, /^EXIT 130$/m, r.stdout + r.stderr);
+  assert.equal(existsSync(join(f.root, ".waggle-lock")), false);
+});
+
 test("Ctrl+C during npm run update stops it before anything is installed or deployed", { skip: process.platform === "win32" && "no SIGINT to a child on Windows" }, async (t) => {
   const f = fixture(t);
   mkdirSync(join(f.root, ".git"));
