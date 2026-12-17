@@ -13,7 +13,7 @@ function fixture(t) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "waggle-cli-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const dir of ["scripts", "shared", "collector", "console"]) mkdirSync(join(root, dir));
-  for (const file of ["package.json", "scripts/setup.mjs", "scripts/console-build.mjs", "scripts/lib.mjs", "scripts/page.mjs",
+  for (const file of ["package.json", "scripts/setup.mjs", "scripts/console-build.mjs", "scripts/lib.mjs", "scripts/page.mjs", "scripts/verify.mjs",
     "collector/wrangler.template.jsonc", "console/wrangler.template.jsonc"]) {
     cpSync(new URL("../" + file, import.meta.url), join(root, file));
   }
@@ -24,12 +24,48 @@ function fixture(t) {
   cpSync(new URL("../console/client", import.meta.url), join(root, "console/client"), { recursive: true });
   symlinkSync(fileURLToPath(new URL("../node_modules/esbuild", import.meta.url)), join(root, "node_modules/esbuild"), "junction");
   const calls = join(root, "calls.jsonl");
+  // With a scenario.json (scene()), wrangler and the API act like one account that changes between runs:
+  // Workers appear when deployed, KV is files under kv/, and a deploy can fail (half-made or not).
+  const SCENE = join(root, "scenario.json");
   writeFileSync(join(root, "node_modules/wrangler/bin/wrangler.js"), `
-    const { appendFileSync, readFileSync } = require("node:fs");
-    const [cmd, sub, key] = process.argv.slice(2);
+    const { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
+    const { join } = require("node:path");
+    const argv = process.argv.slice(2), [cmd, sub, key] = argv;
     appendFileSync(${JSON.stringify(calls)}, JSON.stringify([process.cwd(), cmd, sub, key,
       cmd === "secret" && sub === "put" ? readFileSync(0, "utf8") : null]) + "\\n");
-    if (cmd === "whoami") console.log(JSON.stringify({ accounts: [{ id: "acme", name: "Acme" }] }));
+    const SC = ${JSON.stringify(SCENE)}, KV = ${JSON.stringify(join(root, "kv"))};
+    if (existsSync(SC)) {
+      const sc = JSON.parse(readFileSync(SC, "utf8")); sc.workers = sc.workers || [];
+      appendFileSync(${JSON.stringify(join(root, "argv.jsonl"))}, JSON.stringify(argv) + "\\n");
+      const opt = (k) => { const i = argv.indexOf(k); return i < 0 ? undefined : argv[i + 1]; };
+      const file = (k) => join(KV, encodeURIComponent(k));
+      const name = process.cwd().endsWith("collector") ? "waggle-collector" : "waggle";
+      const save = () => writeFileSync(SC, JSON.stringify(sc));
+      if (cmd === "whoami") console.log(JSON.stringify({ accounts: [{ id: "acme", name: "Acme" }] }));
+      else if (cmd === "auth") console.log(JSON.stringify({ type: "oauth", token: "fake_token_for_local_tests_only" }));
+      else if (cmd === "kv" && sub === "namespace" && key === "list") console.log("[]");
+      else if (cmd === "kv" && sub === "namespace" && key === "create") console.log('id = "' + (argv[3] === "waggle-salt" ? "a" : "b").repeat(32) + '"');
+      else if (cmd === "kv" && sub === "key" && key === "get") {
+        if (existsSync(file(argv[3]))) process.stdout.write(readFileSync(file(argv[3]), "utf8"));
+        else { console.error("/values/" + argv[3] + " - 404"); process.exit(1); }
+      } else if (cmd === "kv" && sub === "key" && key === "put") {
+        mkdirSync(KV, { recursive: true });
+        writeFileSync(file(argv[3]), opt("--path") !== undefined ? readFileSync(opt("--path"), "utf8") : argv[4]);
+      } else if (cmd === "deploy") {
+        const fail = (sc.fail || {})[name];
+        if (fail) {
+          if (fail.halfMade && !sc.workers.some((w) => w.id === name)) { sc.workers.push({ id: name, tag: name + "-half" }); if (name === "waggle-collector") sc.collectorDev = false; save(); }
+          console.error(fail.text || "deploy failed"); process.exit(1);
+        }
+        const dev = name !== "waggle-collector" || /"workers_dev": true/.test(readFileSync("wrangler.jsonc", "utf8"));
+        if (!sc.workers.some((w) => w.id === name)) sc.workers.push({ id: name, tag: name + "-tag" });
+        if (name === "waggle-collector") sc.collectorDev = dev;
+        save();
+        console.log(dev ? "https://" + name + ".acme.workers.dev" : "Deployed " + name);
+      } else if (cmd === "secret" && sub === "list") console.log('[{"name":"ME_KEY"}]');
+      else if (cmd !== "secret" || sub !== "put") process.exit(99);
+    }
+    else if (cmd === "whoami") console.log(JSON.stringify({ accounts: [{ id: "acme", name: "Acme" }] }));
     else if (cmd === "auth") console.log(JSON.stringify({ type: "oauth", token: "fake_token_for_local_tests_only" }));
     else if (cmd === "kv" && sub === "namespace") console.log("[]");
     else if (cmd === "kv" && sub === "key") console.log('{"sites":["example.com"]}');
@@ -38,8 +74,23 @@ function fixture(t) {
     else if (cmd !== "secret" || sub !== "put") process.exit(99);
   `);
   writeFileSync(join(root, "fetch.mjs"), `
+    import { existsSync, readFileSync } from "node:fs";
+    const real = globalThis.fetch, SC = ${JSON.stringify(SCENE)};
     globalThis.fetch = async (input, init) => {
       const url = new URL(input);
+      if (existsSync(SC)) {
+        const sc = JSON.parse(readFileSync(SC, "utf8")), workers = sc.workers || [];
+        if (url.hostname === "127.0.0.1") return real(input, init); // the setup page's own server
+        if (url.hostname === "api.cloudflare.com") {
+          if (url.pathname.endsWith("/workers/scripts")) return Response.json({ success: true, result: workers });
+          if (url.pathname.endsWith("/scripts/waggle-collector/subdomain")) return workers.some((w) => w.id === "waggle-collector")
+            ? Response.json({ success: true, result: { enabled: sc.collectorDev !== false } }) : Response.json({ success: false, errors: [{ code: 10007 }] }, { status: 404 });
+          if (url.pathname.endsWith("/workers/domains")) return Response.json({ success: true, result: [] });
+          if (url.pathname.endsWith("/workers/subdomain")) return Response.json({ success: true, result: { subdomain: "acme" } });
+          if (url.pathname.endsWith("/zones")) return Response.json({ success: true, result: (sc.zones || []).map((name) => ({ name, status: "active" })) });
+        }
+        if (url.hostname === "waggle.acme.workers.dev" && sc.access === false) return new Response("not behind Access yet");
+      }
       if (url.hostname === "api.cloudflare.com") {
         if (init?.method === "DELETE") return Response.json({ success: false }, { status: 403 });
         if (url.pathname.endsWith("/workers/scripts")) {
@@ -62,16 +113,27 @@ function fixture(t) {
       throw new Error("Unexpected mocked request: " + input);
     };
   `);
-  const env = { ...process.env };
-  for (const k of ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_BASE_URL", "NODE_OPTIONS"]) delete env[k];
+  const env = { ...process.env, WAGGLE_NO_OPEN: "1" };
+  for (const k of ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_BASE_URL", "NODE_OPTIONS", "CI", "WAGGLE_AGENT"]) delete env[k];
+  t.after(() => { // a setup page server a test started
+    try { process.kill(JSON.parse(readFileSync(join(root, ".waggle-page.json"), "utf8")).pid); } catch {}
+  });
+  const raw = (args, { env: extraEnv, input } = {}) => {
+    const r = spawnSync(process.execPath, ["--import", "./fetch.mjs", "scripts/setup.mjs", ...args],
+      { cwd: root, env: { ...env, ...extraEnv }, encoding: "utf8", timeout: 20_000, input });
+    assert.ifError(r.error);
+    return r;
+  };
+  const lines = (file) => existsSync(join(root, file)) ? readFileSync(join(root, file), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
   return {
-    root, calls, state: join(root, ".waggle-state.json"),
-    run(args, extraEnv) {
-      const r = spawnSync(process.execPath, ["--import", "./fetch.mjs", "scripts/setup.mjs", "--agent", "--no-page", ...args],
-        { cwd: root, env: { ...env, ...extraEnv }, encoding: "utf8", timeout: 10_000 });
-      assert.ifError(r.error);
-      return r;
-    },
+    root, calls, state: join(root, ".waggle-state.json"), env, raw,
+    run: (args, extraEnv) => raw(["--agent", "--no-page", ...args], { env: extraEnv }),
+    scene(o) { if (o) writeFileSync(SCENE, JSON.stringify(o)); return JSON.parse(readFileSync(SCENE, "utf8")); },
+    kv: (key) => existsSync(join(root, "kv", encodeURIComponent(key))) ? JSON.parse(readFileSync(join(root, "kv", encodeURIComponent(key)), "utf8")) : null,
+    argv: () => lines("argv.jsonl"),
+    events: () => lines(".waggle-setup.jsonl"),
+    readState: () => JSON.parse(readFileSync(join(root, ".waggle-state.json"), "utf8")),
+    workersDev: () => (readFileSync(join(root, "collector/wrangler.jsonc"), "utf8").match(/"workers_dev": (true|false)/) || [])[1],
   };
 }
 
