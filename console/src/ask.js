@@ -113,7 +113,17 @@ export function askDay(q, tz, now = new Date()) {
   return { day: first === last ? first : first + " to " + last, start: startOfDate(first, tz).toISOString(), end: (last === today ? now : startOfDate(today, tz)).toISOString() };
 }
 // What one question names: its sites, pages and sources (sources from the referrers seen).
-export function askScope(text, all, seen) { return { sites: matchSites(text, all), paths: askPaths(text), refs: seen ? askRefs(text, seen) : [] }; }
+// A pasted address (https://example.com/pricing) is read without its scheme, so the host is a site and
+// the rest a path; with it, “//example.com/pricing” was taken whole as a page of the site on screen.
+// Only a standalone address counts (not /proxy/https://…), and one for a site that isn't ours is dropped
+// whole, so its path never becomes a page of the site on screen.
+// The host must be one of ours exactly (www. aside), never a fuzzy name match (notbeta.com is not beta.com),
+// and only the path is kept: ?next=/signup is not a second page.
+const pasted = (text, all) => String(text).replace(/(^|\s)https?:\/\/([^\s/?#]+)([^\s?#]*)\S*/gi, (m, gap, host, path) => {
+  const h = host.toLowerCase().replace(/^www\./, "").replace(/:\d+$/, ""), site = (all || []).find((x) => String(x).toLowerCase() === h);
+  return gap + (site ? site + path : "");
+});
+export function askScope(text, all, seen) { const t = pasted(text, all); return { sites: matchSites(t, all), paths: askPaths(t), refs: seen ? askRefs(t, seen) : [] }; }
 const scoped = (x) => !!(x.sites.length || x.paths.length || x.refs.length);
 // o.site = the site page the question was asked on (scopes the lookup when the question names no site);
 // o.prevs = earlier questions, newest first. A question that names a site, page or source uses only its
@@ -143,7 +153,8 @@ export async function askLookup(env, q, cfg, now = new Date(), o = {}) {
   const at = (t) => { const x = sqlTimestamp(t, true); return !x || isNaN(x) ? "?" : tf.format(x); };
   const filter = [sites.length && "site " + sites.join(" or "), refs.length && "source " + refs.join(" or "), paths.length && "page " + paths.join(" or ")].filter(Boolean).join("; ");
   // Sampling, per period: the 92-day totals, and the days the rows below come from.
-  const rowFrom = dayOf(new Date(day ? day.start : d(30)), tz), rowTo = dayOf(new Date(day ? day.end : end), tz);
+  // day.end is exclusive: for “yesterday” it is today's first instant, and today is not among the rows.
+  const rowFrom = dayOf(new Date(day ? day.start : d(30)), tz), rowTo = dayOf(new Date(day ? Date.parse(day.end) - 1 : end), tz);
   const estTotals = days.some((x) => +x.sx > 0), estRows = days.some((x) => +x.sx > 0 && x.d >= rowFrom && x.d <= rowTo);
   const head = `LOOKUP (filter: ${filter}${day ? "; rows from " + day.day + " only" : ""}; ${estTotals ? "Cloudflare sampled part of this period under heavy traffic: the visit and page view totals are weighted estimates, say “about”" : "exact data"}${estRows ? "; the rows below are a sample, not every page view" : ""}, ${who(cfg)}’s own visits and tests excluded, times ${tz}):`;
   const ds = days.filter((x) => +x.views > 0).sort((a, b) => (a.d < b.d ? -1 : 1));

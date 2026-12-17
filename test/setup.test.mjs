@@ -231,11 +231,134 @@ test("verify: a Content-Security-Policy must let the collector's script and beac
   assert.equal(cspAllows(cspOf("connect-src https:"), "connect-src", o), true);
   assert.equal(cspAllows(cspOf(null, `<meta http-equiv="Content-Security-Policy" content="connect-src 'self'">`), "connect-src", o), false);
   assert.equal(cspAllows(cspOf("connect-src *", `<meta http-equiv="content-security-policy" content="connect-src 'self'">`), "connect-src", o), false); // every policy applies
-  assert.equal(cspAllows(cspOf("connect-src http://waggle-collector.ada.workers.dev"), "connect-src", o), false);
+  assert.equal(cspAllows(cspOf("connect-src http://waggle-collector.ada.workers.dev"), "connect-src", o), true); // an http source matches its https address too
 });
 
 test("provenance: only Waggle's own remote counts", async () => {
   const { officialRemote } = await import("../scripts/lib.mjs");
   for (const u of ["https://github.com/marele/waggle", "https://github.com/marele/waggle.git", "git@github.com:marele/waggle.git", "git@github.com:marele/waggle\n", "ssh://git@github.com/marele/waggle.git", "https://github.com/Marele/Waggle"]) assert.equal(officialRemote(u), true, u);
   for (const u of ["https://github.com/evil/waggle", "https://github.com/marele/waggle-fork", "https://github.com.evil.io/marele/waggle", "", "file:///tmp/waggle", "ssh://git@github.com.evil.io/marele/waggle.git", "ssh://evil@github.com/marele/waggle.git"]) assert.equal(officialRemote(u), false, u);
+});
+
+test("verify: a script line is checked against script-src-elem before script-src", async () => {
+  const { cspAllows, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(cspAllows(cspOf(`script-src 'self'; script-src-elem 'self' ${o}`), "script-src", o), true); // a browser loads it
+  assert.equal(cspAllows(cspOf(`script-src 'self' ${o}; script-src-elem 'self'`), "script-src", o), false); // a browser blocks it
+  assert.equal(cspAllows(cspOf(`default-src 'self'; script-src-elem ${o}`), "script-src", o), true);
+  assert.equal(cspAllows(cspOf(`script-src-elem 'self'; connect-src ${o}`), "connect-src", o), true); // only script lines read it
+});
+
+test("verify: a repeated directive, a port and a path in a source are read as a browser reads them", async () => {
+  const { cspAllows, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(cspAllows(cspOf(`connect-src 'self'; connect-src ${o}`), "connect-src", o), false); // the first one counts
+  assert.equal(cspAllows(cspOf(`connect-src ${o}; connect-src 'self'`), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}:8443`), "connect-src", o), false);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}:443 `), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}:*`), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf(`script-src ${o}/w.js; connect-src ${o}/w.js`), "script-src", o), true);
+  assert.equal(cspAllows(cspOf(`script-src ${o}/w.js; connect-src ${o}/w.js`), "connect-src", o), false); // the script loads, its beacon to /v is blocked
+  assert.equal(cspAllows(cspOf(`script-src ${o}/other.js`), "script-src", o), false);
+  assert.equal(cspAllows(cspOf(`script-src ${o}/; connect-src ${o}/`), "connect-src", o), true); // a folder covers everything under it
+});
+
+test("verify: a source's path is matched exactly and case-sensitively, its host and scheme in any case", async () => {
+  const { cspAllows, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/v`), "connect-src", o), true); // the beacon's own path
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/V`), "connect-src", o), false); // paths are case-sensitive
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/vv`), "connect-src", o), false);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/v/`), "connect-src", o), false); // a folder /v/ doesn't cover the file /v
+  assert.equal(cspAllows(cspOf(`script-src ${o}/W.JS`), "script-src", o), false);
+  assert.equal(cspAllows(cspOf(`script-src 'self'; script-src-elem ${o}/W.js`), "script-src", o), false);
+  assert.equal(cspAllows(cspOf(`script-src HTTPS://Waggle-Collector.ADA.workers.dev/w.js`), "script-src", o), true); // scheme and host aren't
+  assert.equal(cspAllows(cspOf(`SCRIPT-SRC 'SELF'`), "script-src", o), false);
+});
+
+test("verify: a source's path is compared per segment after percent-decoding, its port as a number", async () => {
+  const { cspAllows, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(cspAllows(cspOf(`script-src ${o}/%77.js`), "script-src", o), true);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/%76`), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/%56`), "connect-src", o), false); // %56 is V
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/%zz`), "connect-src", o), false); // a broken escape stays as written
+  assert.equal(cspAllows(cspOf(`connect-src ${o}:0443/v`), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}:4430`), "connect-src", o), false);
+  assert.equal(cspAllows(cspOf(`script-src ${o}/%2F; connect-src ${o}/`), "script-src", o), false); // an encoded slash is a character, not a folder
+});
+
+test("verify: a bare * host after a scheme matches any host", async () => {
+  const { cspAllows, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(cspAllows(cspOf("connect-src https://*"), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf("script-src https:; script-src-elem https://*/w.js"), "script-src", o), true);
+  assert.equal(cspAllows(cspOf("script-src-elem https://*/other.js"), "script-src", o), false);
+  assert.equal(cspAllows(cspOf("connect-src http://*"), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf("connect-src https://*.*"), "connect-src", o), false); // not a source
+});
+
+test("verify: a blocked line names the directive a browser read, and a port or path that leaves the file out", async () => {
+  const { cspBlock, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(typeof cspBlock, "function");
+  assert.equal(cspBlock(cspOf(`script-src ${o}`), "script-src", o), null);
+  assert.deepEqual(cspBlock(cspOf(`script-src ${o}; script-src-elem 'self'`), "script-src", o), { dir: "script-src-elem", near: false }); // was told to add it to script-src, where it already is
+  assert.deepEqual(cspBlock(cspOf(`script-src 'self'`), "script-src", o), { dir: "script-src", near: false });
+  assert.deepEqual(cspBlock(cspOf(`default-src 'self'`), "connect-src", o), { dir: "default-src", near: false });
+  assert.deepEqual(cspBlock(cspOf(`connect-src ${o}/w.js`), "connect-src", o), { dir: "connect-src", near: true });
+  assert.deepEqual(cspBlock(cspOf(`connect-src ${o}:8443`), "connect-src", o), { dir: "connect-src", near: true });
+  assert.equal(cspBlock(cspOf(`connect-src http://waggle-collector.ada.workers.dev`), "connect-src", o), null);
+  assert.deepEqual(cspBlock([`connect-src *`, `connect-src 'self'`], "connect-src", o), { dir: "connect-src", near: false }); // the second policy blocks it
+  const v = readFileSync(new URL("../scripts/verify.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(v, /Add \$\{origin\} to (script|connect)-src\./); // verify prints the directive cspBlock found
+});
+
+// verify.mjs's CSP step, cut out from `const fix =` to the `if (bc)` line and run on one site with a stub console.
+const cspStep = async (policy) => {
+  const { cspBlock, cspOf } = await import("../scripts/lib.mjs");
+  const v = readFileSync(new URL("../scripts/verify.mjs", import.meta.url), "utf8");
+  const i = v.indexOf("  const fix = "), j = v.indexOf("  if (bc) ", i);
+  assert.ok(i >= 0 && j > i, "verify.mjs has no const fix = … if (bc) step");
+  const said = [], out = {};
+  const { runInNewContext } = await import("node:vm");
+  runInNewContext(`for (const s of ["example.com"]) {\n${v.slice(i, v.indexOf("\n", j))}\n}`, { cspBlock, csp: cspOf(policy), origin: "https://waggle-collector.ada.workers.dev", out, console: { log: (x) => said.push(x) } });
+  return [out["example.com"] || "ok", said.join("\n")];
+};
+
+test("verify: a block in default-src is fixed with its own directive, never by opening default-src", async () => {
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.deepEqual(await cspStep(`default-src 'self'`), ["csp-script", `✗ example.com: its Content-Security-Policy blocks the script. Add a script-src directive with default-src’s sources plus ${o}.`]);
+  assert.deepEqual(await cspStep(`default-src 'self'; script-src ${o}/w.js`), ["csp-connect", `✗ example.com: its Content-Security-Policy blocks the beacon. Add a connect-src directive with default-src’s sources plus ${o}.`]); // was “Add … to default-src”: frames, images and fonts too
+  assert.deepEqual(await cspStep(`default-src ${o}/w.js`), ["csp-connect", `✗ example.com: its Content-Security-Policy blocks the beacon. Its default-src names ${o} with a port or path that leaves out /v: add a connect-src directive with default-src’s sources plus ${o}.`]);
+});
+
+test("verify: an http source or the http: scheme lets the https collector in, as CSP3 allows the upgrade", async () => {
+  const { cspAllows, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(cspAllows(cspOf("script-src https:; script-src-elem http://waggle-collector.ada.workers.dev/w.js"), "script-src", o), true);
+  assert.equal(cspAllows(cspOf("script-src https:; script-src-elem http:"), "script-src", o), true);
+  assert.equal(cspAllows(cspOf("connect-src HTTP:"), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf("connect-src ws:"), "connect-src", o), false);
+  assert.equal(cspAllows(cspOf("connect-src ftp://waggle-collector.ada.workers.dev"), "connect-src", o), false);
+});
+
+test("verify: a source's query and fragment are ignored, as a browser ignores them", async () => {
+  const { cspAllows, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(cspAllows(cspOf(`script-src ${o}/w.js?ver=1`), "script-src", o), true);
+  assert.equal(cspAllows(cspOf(`script-src ${o}/w.js#production`), "script-src", o), true);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/v?x`), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf(`script-src ${o}/other.js?w.js`), "script-src", o), false); // the path still has to match
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/w.js?/v`), "connect-src", o), false);
+});
+
+test("verify prints what blocks the line and the directive to change", async () => {
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.deepEqual(await cspStep(`script-src ${o}`), ["ok", ""]);
+  assert.deepEqual(await cspStep(`script-src 'self'`), ["csp-script", `✗ example.com: its Content-Security-Policy blocks the script. Add ${o} to script-src.`]);
+  assert.deepEqual(await cspStep(`script-src ${o}; script-src-elem 'self'`), ["csp-script", `✗ example.com: its Content-Security-Policy blocks the script. Add ${o} to script-src-elem.`]);
+  assert.deepEqual(await cspStep(`script-src ${o}; connect-src 'self'`), ["csp-connect", `✗ example.com: its Content-Security-Policy blocks the beacon. Add ${o} to connect-src.`]);
+  assert.deepEqual(await cspStep(`script-src ${o}/other.js`), ["csp-script", `✗ example.com: its Content-Security-Policy blocks the script. Its script-src names ${o} with a port or path that leaves out /w.js: list ${o} there without one.`]);
+  assert.deepEqual(await cspStep(`connect-src ${o}/w.js`), ["csp-connect", `✗ example.com: its Content-Security-Policy blocks the beacon. Its connect-src names ${o} with a port or path that leaves out /v: list ${o} there without one.`]);
 });

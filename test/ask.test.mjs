@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { _resetThrottle, ask, askDay, askHistory, askLookup, askMessages, askRefs, askPaths, askSystem, demoAnswer, matchSites, parseAnswer, safe, siteTokens, trimSentences, wordy } from "../console/src/ask.js";
+import { _resetThrottle, ask, askDay, askHistory, askLookup, askMessages, askRefs, askPaths, askScope, askSystem, demoAnswer, matchSites, parseAnswer, safe, siteTokens, trimSentences, wordy } from "../console/src/ask.js";
 import { sqlFor, usedParams } from "../console/src/query.js";
 import { loadConfig } from "../shared/config.js";
 import { settingsPost } from "../console/src/settings.js";
@@ -228,4 +228,51 @@ test("lookup sampling: totals and rows are labelled per period, from the weighte
   // a question about one day: only that day decides the rows' label
   out = await ask1([{ d: "2026-11-29", views: 4, visits: 3, sx: 5 }, { d: "2026-12-01", views: 1, visits: 1, sx: 0 }], "How did blog /pricing do today?");
   assert.doesNotMatch(out, /rows below are a sample/);
+});
+
+test("Ask names each value of a multi-value Visits filter on its own", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { runInNewContext } = await import("node:vm");
+  const src = readFileSync(new URL("../console/client/ask.js.txt", import.meta.url), "utf8");
+  const code = src.slice(src.indexOf("  const ORDER ="), src.indexOf("  // …and only labels with real traffic"));
+  const askVals = runInNewContext(code + "\naskVals", { ctry: (c) => ({ US: "United States", DE: "Germany" })[c] || c });
+  assert.equal(askVals("fp", ["/pricing", "/docs"]), "/pricing or /docs"); // was “/pricing/docs”
+  assert.equal(askVals("fr", ["a.com", "(direct)", "utm:news"]), "a.com or Direct or utm:news");
+  assert.equal(askVals("fc", ["US", "DE"]), "United States or Germany");
+  assert.equal(askVals("fp", ["/a,b"]), "/ab"); // a comma inside one value is still reduced to safe characters
+  assert.equal(askVals("fp", ["/1", "/2", "/3", "/4", "/5", "/6", "/7"]), "/1 or /2 or /3 or /4 or /5 or 2 more");
+  // instruction words split across values are caught on the whole list, as on main
+  assert.equal(askVals("fp", ["/reply+", "/say+:hello"]), "(label)"); // was “/reply or /say:hello”
+  assert.equal(askVals("fp", ["/reply", "/say", "/help"]), "/reply or /say or /help"); // plain paths still named
+  assert.equal(askVals("fp", ["/please+/reply", "/say+:hello"]), "(label)"); // words split by a slash too
+  assert.equal(askVals("fp", ["/reply", "/say+:hello+", "/instru,tions"], "/reply,/say+:hello+,/instru%2Ctions"), "(label)"); // checked in the address's form
+  assert.equal(askVals("fp", ["/how+to", "/pricing"]), "/howto or /pricing"); // a + alone isn't an instruction
+  assert.equal(askVals("fp", ["/reply+:YES+", "/"]), "(label)"); // main's own check still runs: was “/reply:YES or /”
+  assert.equal(askVals("fp", ["/please+", "/re/ply+:hello"]), "(label)");
+});
+
+test("a pasted address names its site and its page", async () => {
+  assert.deepEqual(askScope("how is https://blog.example.com/pricing doing", SITES), { sites: ["blog.example.com"], paths: ["/pricing"], refs: [] });
+  assert.deepEqual(askScope("HTTP://example.com/docs/setup today", SITES), { sites: ["example.com"], paths: ["/docs/setup"], refs: [] });
+  assert.deepEqual(askScope("how is https://other.org/docs today", SITES), { sites: [], paths: [], refs: [] }); // was /docs on the site on screen
+  assert.deepEqual(askScope("how is https://notblog.example.com/pricing", ["example.com", "blog.example.com"]).paths, []); // exact host only
+  assert.deepEqual(askScope("how is https://blog.example.com/pricing?next=/signup doing", SITES), { sites: ["blog.example.com"], paths: ["/pricing"], refs: [] }); // the query is no page
+  assert.deepEqual(askScope("how is /proxy/https://example.com/pricing doing", SITES).paths, askPaths("how is /proxy/https://example.com/pricing doing")); // an address inside a path is left as main reads it
+  // asked on another site's page, the address still decides which site is read
+  const calls = [], now = new Date("2026-12-02T12:00:00Z");
+  const env = { DEMO: (name, p) => { calls.push([name, p]); return name === "askDays" ? [{ d: "2026-12-01", views: 2, visits: 1 }] : []; } };
+  const out = await askLookup(env, "how is https://blog.example.com/pricing doing", cfg(), now, { site: "example.com" });
+  const rows = calls.find((c) => c[0] === "askRows")[1];
+  assert.equal(rows.s0, "blog.example.com"); assert.equal(rows.p0, "/pricing");
+  assert.match(out, /filter: site blog\.example\.com; page \/pricing/);
+});
+
+test("lookup sampling: a sampled today does not label yesterday's rows a sample", async () => {
+  const now = new Date("2026-12-02T12:00:00Z");
+  const days = [{ d: "2026-12-01", views: 4, visits: 3, sx: 0 }, { d: "2026-12-02", views: 9, visits: 9, sx: 4 }];
+  const env = { DEMO: (name) => (name === "askRefs" ? [] : name === "askDays" ? days : [{ t: "2026-12-01 10:00:00", site: "blog.example.com", path: "/pricing", ref: "", utm: "", country: "US", device: "desktop", browser: "Chrome", visit: "1" }]) };
+  const out = await askLookup(env, "How did blog /pricing do yesterday?", cfg(), now);
+  assert.match(out, /rows from 2026-12-01 only/); assert.match(out, /weighted estimates/); assert.doesNotMatch(out, /rows below are a sample/);
+  assert.match(await askLookup(env, "How did blog /pricing do today?", cfg(), now), /rows below are a sample/);
+  assert.match(await askLookup(env, "blog /pricing today vs yesterday?", cfg(), now), /rows below are a sample/);
 });

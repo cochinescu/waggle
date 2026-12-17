@@ -3,6 +3,7 @@ import { addDays, delta, parseRange, resolve } from "../../shared/range.js";
 import { getSettings } from "../../shared/settings.js";
 import { checkAccess } from "./access.js";
 import { readCapped } from "../../shared/body.js";
+import { MULTI, joinF } from "../../shared/filters.js";
 import { reserveReads } from "./mcp-budget.js";
 import { parseFilters, read, shapeBoards, siteParams } from "./query.js";
 import { rangeTotals, view } from "./view.js";
@@ -143,9 +144,12 @@ async function call(params, env, cfg, version, now) {
       return rows === null ? null : { site: args.site, by: args.by, rows };
     };
   } else {
-    const f = args.filters === undefined ? {} : args.filters;
+    const raw = args.filters === undefined ? {} : args.filters;
     const limit = args.limit === undefined ? 20 : args.limit;
-    if (!object(f) || Object.entries(f).some(([k, v]) => !Object.hasOwn(filters, k) || typeof v !== "string") ||
+    // One exact value per filter here: a comma or % in it is part of the value, not the console's list
+    // syntax (shared/filters.js), so it is escaped before the shared parser splits on commas.
+    const f = object(raw) && Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, MULTI.includes(k) && typeof v === "string" ? joinF([v]) : v]));
+    if (!f || Object.entries(f).some(([k, v]) => !Object.hasOwn(filters, k) || typeof v !== "string") ||
         !parseFilters(f, cfg.sites) || !Number.isInteger(limit) || limit < 1 || limit > 50)
       return toolError("Check the Live filters and choose a limit from 1 to 50.");
     cost = cfg.sites.length ? 1 : 0;

@@ -213,26 +213,45 @@ export function cspOf(header, html) {
   }
   return list;
 }
-// Every policy must allow `origin` for `dir` (falling back to default-src). Host sources: *, https:,
-// the exact origin or host, *.domain wildcards. Nonces and hashes can't vouch for an external URL
-// by themselves, so 'strict-dynamic' policies are treated as allowing it (the snippet is static).
-export function cspAllows(policies, dir, origin) {
-  const u = new URL(origin);
-  return (policies || []).every((p) => {
-    const ds = Object.fromEntries(p.split(";").map((x) => x.trim().split(/\s+/)).filter((x) => x[0]).map(([k, ...v]) => [k.toLowerCase(), v]));
-    const src = ds[dir] || (dir === "script-src" && ds["script-src-elem"]) || ds["default-src"];
-    if (!src) return true;
-    return src.some((t) => {
-      const v = t.toLowerCase();
-      if (v === "*" || v === "https:" || v === "'strict-dynamic'") return true;
-      const m = v.match(/^(?:(https?):\/\/)?(\*\.)?([a-z0-9.-]+)(?::(\d+|\*))?(\/.*)?$/);
+// CSP3 path matching: a source path ending in / is a folder that covers everything under it, any other
+// names one file; segment by segment, each compared after percent-decoding.
+const pathCovers = (a, b) => {
+  const dec = (x) => { try { return decodeURIComponent(x); } catch { return x; } };
+  const A = a.split("/"), B = b.split("/"), folder = a.endsWith("/");
+  if (A.length > B.length || (!folder && A.length !== B.length)) return false;
+  if (folder) A.pop();
+  return A.every((x, i) => dec(x) === dec(B[i]));
+};
+// Every policy must allow `origin` for `dir` (falling back to default-src). Host sources: *, https:, http:,
+// the exact origin or host, *.domain and https://* wildcards (an http source matches the https address too,
+// as CSP3 allows the upgrade). Nonces and hashes can't vouch for an external URL by themselves, so
+// 'strict-dynamic' policies are treated as allowing it (the snippet is static).
+// → null when the collector gets in, else what blocks it: the directive a browser read (script-src-elem,
+// script-src, connect-src or default-src) and `near`: it names the collector, but a port or path leaves the file out.
+export function cspBlock(policies, dir, origin) {
+  const u = new URL(origin), path = dir === "script-src" ? "/w.js" : "/v"; // what a page loads from the collector under this directive
+  for (const p of policies || []) {
+    // .reverse(): when a directive is written twice, browsers keep the first and ignore the rest
+    const ds = Object.fromEntries(p.split(";").map((x) => x.trim().split(/\s+/)).filter((x) => x[0]).map(([k, ...v]) => [k.toLowerCase(), v]).reverse());
+    const name = [dir === "script-src" && "script-src-elem", dir, "default-src"].find((k) => k && ds[k]); // a <script src> is checked against script-src-elem first
+    if (!name) continue;
+    let near = false;
+    const ok = ds[name].some((t) => {
+      const v = t.toLowerCase(); // keywords, schemes and hosts match in any case; a path doesn't
+      if (v === "*" || v === "https:" || v === "http:" || v === "'strict-dynamic'") return true;
+      const m = t.match(/^(?:(https?):\/\/)?(\*|(\*\.)?([a-z0-9.-]+))(?::(\d+|\*))?(?:(\/[^?#]*)(?:[?#].*)?)?$/i); // host: *, *.domain or a name; a query or fragment after the path is ignored, as browsers do
       if (!m || v.startsWith("'")) return false;
-      if (m[1] && m[1] !== "https") return false;
-      if (m[2]) return u.hostname.endsWith("." + m[3]);
-      return u.hostname === m[3];
+      const host = m[2] === "*" || (m[3] ? u.hostname.endsWith("." + m[4].toLowerCase()) : u.hostname === m[4].toLowerCase());
+      if (!host) return false;
+      // a port in the source must be the collector's, a path must cover the file
+      if ((m[5] && m[5] !== "*" && +m[5] !== +(u.port || 443)) || (m[6] && !pathCovers(m[6], path))) { near = true; return false; }
+      return true;
     });
-  });
+    if (!ok) return { dir: name, near };
+  }
+  return null;
 }
+export const cspAllows = (policies, dir, origin) => !cspBlock(policies, dir, origin);
 
 // The official Waggle remote: https or ssh, .git optional. Provenance is checked against this only.
 export const officialRemote = (u) => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)marele\/waggle(\.git)?\/?$/i.test(String(u || "").trim()); // GitHub names ignore case
