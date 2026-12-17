@@ -54,8 +54,12 @@ test("the hero chart draws its end dot for a single point", () => {
 
 test("the Sites view keeps every day of a running month and greys the days still to come", () => {
   const fn = (name) => { const i = src.indexOf(`  function ${name}(`); assert.ok(i >= 0, `app.js.txt has no function ${name}`); return src.slice(i, src.indexOf("\n  }\n", i) + 4); };
-  const run = (r, day = false) => runInNewContext([line("const nice = "), days, fn("bars"), "const ds = [];", span("for (let d = r.first;", "const bo = ")].join("\n")
-    + `\nconst svg = bars(ds.map(() => 5), "red", bo);\n({ n: ds.length, axis: axis.join(" | "), on: (svg.match(/class="data"/g) || []).length })`, { r, day, nowH: 9 });
+  // The view's own card() draws the chart, each day given 5 visits, so only the slots it greys stay off.
+  const i = src.indexOf("    for (let d = r.first;"), j = src.indexOf("\n    };\n", src.indexOf("    const card = (s) => {", i));
+  assert.ok(i >= 0 && j > i, "app.js.txt has no sitesView slots … card()");
+  const run = (r, day = false) => runInNewContext([line("const nice = "), days, fn("bars"), "const ds = [];", src.slice(i, j + 7)].join("\n")
+    + `\nconst svg = card({ site: "a.com", visits: 5, series: new Proxy({}, { get: () => ({ visits: 5 }) }) });\n({ n: ds.length, axis: axis.join(" | "), on: (svg.match(/class="data"/g) || []).length })`,
+  { r, day, nowH: 9, v: { siteHours: { "a.com": Array(24).fill(5) }, boards: {} }, pcard: (o) => o.chart, siteLink: String, color: () => "red", newSince: () => 0, fmt: String, pct: () => 0, esc: String, ago: String });
   const month = (today) => run({ kind: "month", first: "2026-12-01", last: "2026-12-31", today, includesNow: true });
   assert.deepEqual({ ...month("2026-12-01") }, { n: 31, axis: "1 Dec | 16 Dec | 31 Dec", on: 1 }); // was 1 slot 384 wide, axis “1 Dec | 1 Dec | Today”
   assert.deepEqual({ ...month("2026-12-02") }, { n: 31, axis: "1 Dec | 16 Dec | 31 Dec", on: 2 });
