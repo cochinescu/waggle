@@ -338,7 +338,9 @@ function checkSeed(c) {
   if (bad.length) die(`waggle.config.json has addresses Waggle can’t count: ${bad.join(", ")}. Use hosts only, like blog.example.com.`);
   if (sites.length > 100) die(`waggle.config.json lists ${sites.length} sites; Waggle counts up to 100.`);
   if (c.timezone && !validTz(c.timezone)) die(`waggle.config.json: “${c.timezone}” isn’t a timezone name (like Europe/London).`);
-  return { name: typeof c.name === "string" ? c.name : "", timezone: c.timezone || "UTC", sites };
+  // Every deploy writes the whole of Settings into this file, so a reinstall gets all of it back (funnels,
+  // Ask, MCP, Search Console…), not only these three; the Workers validate the rest (loadConfig).
+  return { ...c, name: typeof c.name === "string" ? c.name : "", timezone: c.timezone || "UTC", sites };
 }
 
 async function settings() {
@@ -586,6 +588,8 @@ async function deploy(stored) {
   save();
   await checkRoute(route);
   done(`collector: ${state.collector || "deployed, through your own route (no workers.dev, no Custom Domain)"}`);
+  // Without an address the console would be deployed pointing at “undefined” and the check below would blame the network.
+  if (!state.collector) die("Waggle can’t tell the collector’s address: its workers.dev address is off and it has no Custom Domain. Add a Custom Domain to waggle-collector (Workers & Pages → waggle-collector → Settings → Domains & Routes) or switch its workers.dev route on, then run this again.");
 
   note("the console (private)…");
   render(join(ROOT, "console/wrangler.template.jsonc"), join(ROOT, "console/wrangler.jsonc"), {
@@ -862,6 +866,7 @@ const donePayload = (sites) => ({ console: state.console, collector: state.colle
     await checkLive();
     say(`\n${GREEN(B("✓ Deployed"))}${state.console ? "  " + LINK(state.console) : ""}`);
     if (AGENT) say(`WAGGLE_DONE ${JSON.stringify(donePayload((stored || {}).sites || []))}`);
+    else say(`  ${DIM("Script line")}  ${donePayload([]).snippet}`); // the README's “prints the new script line”: after a move to a Custom Domain the sites need it
     return;
   }
   await guard();
