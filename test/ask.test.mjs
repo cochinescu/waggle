@@ -445,3 +445,10 @@ test("a pasted bare address in brackets or quotes names its site", async () => {
   const out = await askLookup(env, "How is (https://bravo.com) today?", cfg({ sites: AB }), new Date("2026-12-02T12:00:00Z"), { prevs: ["How is alpha.com doing?"] });
   assert.match(out, /^LOOKUP \(filter: site bravo\.com;/); // was alpha.com, the earlier question's site
 });
+
+test("a path after a host and its port is a page", () => {
+  // was paths []: the slash after a digit was not a path start, so the whole site was selected
+  assert.deepEqual(askScope("How is alpha.com:8080/pricing today?", ["alpha.com"]), { sites: ["alpha.com"], paths: ["/pricing"], refs: [] });
+  assert.deepEqual(askPaths("How is example.xn--p1ai:443/docs today?"), ["/docs"]);
+  assert.deepEqual(askPaths("on 11:30/45 and mobile/desktop"), []); // a time is no host
+});

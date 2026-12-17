@@ -73,9 +73,9 @@ export function siteTokens(sites) {
   return pairs.filter(([x]) => n.get(x) === 1).sort((a, b) => b[0].length - a[0].length || a[0].localeCompare(b[0]));
 }
 // Where a page path starts: not after a letter or digit (the slash in mobile/desktop or 11/30 is not one),
-// unless that is a hostname's TLD (example.com/pricing, example.xn--p1ai/pricing). Any other character
+// unless that is a hostname's TLD or its port (example.com/pricing, example.xn--p1ai/pricing, example.com:8080/pricing). Any other character
 // may come before it (“/pricing,/docs”, `/pricing`, [/pricing], page:/pricing).
-const PATH_AT = String.raw`(?:(?<![a-z0-9])|(?<=\.(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})))`;
+const PATH_AT = String.raw`(?:(?<![a-z0-9])|(?<=\.(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})(?::\d{1,5})?))`;
 // → the configured sites the question names, and the question without those names. Longest names first,
 // and a matched name is taken out, so “blog.example.com” never also counts as example.com. A name is a
 // whole word, however it is punctuated (blog.example.com, blog example): “chat” is not found in chatgpt.
