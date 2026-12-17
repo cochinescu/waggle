@@ -295,19 +295,28 @@ test("a first deploy that made nothing never makes a later, adopted collector th
   assert.doesNotMatch(r.stdout, /WAGGLE_DONE/);
 });
 
-test("an install whose first deploy stalled before collectorStarted existed still finishes", (t) => {
-  const f = fixture(t);
-  // What the previous release left after Analytics Engine stopped its first collector deploy.
+test("an install begun under the previous release never switches on a collector's workers.dev address it can't place", (t) => {
+  // What the previous release left after its stores were made: it recorded nothing about the collector, so a
+  // waggle-collector with workers.dev off is either the one its stopped first deploy left behind or an owner's.
   const created = (id) => ({ id, how: "created" });
-  writeFileSync(f.state, JSON.stringify({ accountId: "acme", accountName: "Acme", saltKv: "a".repeat(32), settingsKv: "b".repeat(32),
-    owned: { "kv:waggle-salt": created("a".repeat(32)), "kv:waggle-settings": created("b".repeat(32)) } }));
-  f.scene({ workers: [{ id: "waggle-collector", tag: "waggle-collector-half" }], collectorDev: false });
-  mkdirSync(join(f.root, "kv"));
-  writeFileSync(join(f.root, "kv/config"), JSON.stringify({ name: "", timezone: "UTC", sites: [] }));
-  const r = f.raw(["--no-page"], { input: "adopt\n" });
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.equal(f.workersDev(), "true");
-  assert.equal(f.scene().collectorDev, true);
+  const legacy = { accountId: "acme", accountName: "Acme", saltKv: "a".repeat(32), settingsKv: "b".repeat(32),
+    owned: { "kv:waggle-salt": created("a".repeat(32)), "kv:waggle-settings": created("b".repeat(32)) } };
+  for (const how of ["agent --adopt", "adopt typed"]) {
+    const f = fixture(t);
+    writeFileSync(f.state, JSON.stringify(legacy));
+    f.scene({ workers: [{ id: "waggle-collector", tag: "owner-tag" }], collectorDev: false });
+    mkdirSync(join(f.root, "kv"));
+    writeFileSync(join(f.root, "kv/config"), JSON.stringify({ name: "", timezone: "UTC", sites: [] }));
+    let r;
+    if (how === "agent --adopt") {
+      assert.match(f.run(ARGS).stdout, /WAGGLE_NEED adopt/);
+      r = f.run([...ARGS, "--adopt"]);
+    } else r = f.raw(["--no-page"], { input: "adopt\n" });
+    assert.equal(r.status, 1, how + "\n" + r.stdout + r.stderr);
+    assert.match(r.stdout, /Waggle can’t tell the collector’s address/, how);
+    assert.equal(f.scene().collectorDev, false, how); // the owner's choice stays
+    assert.equal(f.argv().some((a) => a[0] === "deploy"), false, how);
+  }
 });
 
 test("a collector adopted after this release's own install stopped before its deploy keeps the owner's settings", (t) => {
