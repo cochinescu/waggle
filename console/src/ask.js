@@ -117,7 +117,12 @@ export function askDay(q, tz, now = new Date()) {
 // the rest a path; with it, “//example.com/pricing” was taken whole as a page of the site on screen.
 // Only a standalone address counts (not /proxy/https://…), and one for a site that isn't ours is dropped
 // whole, so its path never becomes a page of the site on screen.
-const pasted = (text, all) => String(text).replace(/(^|\s)https?:\/\/([^\s/?#]+)(\S*)/gi, (m, gap, host, rest) => gap + (matchSites(host, all).length ? host + rest : ""));
+// The host must be one of ours exactly (www. aside), never a fuzzy name match (notbeta.com is not beta.com),
+// and only the path is kept: ?next=/signup is not a second page.
+const pasted = (text, all) => String(text).replace(/(^|\s)https?:\/\/([^\s/?#]+)([^\s?#]*)\S*/gi, (m, gap, host, path) => {
+  const h = host.toLowerCase().replace(/^www\./, "").replace(/:\d+$/, ""), site = (all || []).find((x) => String(x).toLowerCase() === h);
+  return gap + (site ? site + path : "");
+});
 export function askScope(text, all, seen) { const t = pasted(text, all); return { sites: matchSites(t, all), paths: askPaths(t), refs: seen ? askRefs(t, seen) : [] }; }
 const scoped = (x) => !!(x.sites.length || x.paths.length || x.refs.length);
 // o.site = the site page the question was asked on (scopes the lookup when the question names no site);
