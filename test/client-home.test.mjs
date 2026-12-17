@@ -46,6 +46,12 @@ test("after a light read, Home still waits only for the site that never counted"
   runInNewContext(carry, { v: w, keep });
   assert.deepEqual(w.sites.filter(neverSeen).map((s) => s.site), []);
   assert.equal(w.sites.find((s) => s.site === "new.com").last, "2026-12-17T00:02:00.000Z");
+  // a site last seen 20 days ago has nothing in the 14 days: only its last visit, carried over, says it has counted
+  const old = { ...shapeRange([], null, ["old.com"], ["2026-12-17"]), light: true };
+  assert.equal(neverSeen(old.sites[0]), true); // the light read alone can't tell
+  runInNewContext(carry, { v: old, keep: { sites: [{ site: "old.com", views: 0, series: {}, last: "2026-11-27T10:00:00.000Z" }] } });
+  assert.equal(old.sites[0].last, "2026-11-27T10:00:00.000Z");
+  assert.equal(neverSeen(old.sites[0]), false);
 });
 
 // Visits · Today's live check, run as the page runs it, against a feed that answers like the visits query:
