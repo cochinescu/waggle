@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,6 @@ const team = "owner.cloudflareaccess.com";
 
 function fixture(t) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "waggle-cli-")));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const dir of ["scripts", "shared", "collector", "console"]) mkdirSync(join(root, dir));
   for (const file of ["package.json", "scripts/setup.mjs", "scripts/console-build.mjs", "scripts/lib.mjs", "scripts/page.mjs", "scripts/verify.mjs",
     "collector/wrangler.template.jsonc", "console/wrangler.template.jsonc"]) {
@@ -115,8 +114,9 @@ function fixture(t) {
   `);
   const env = { ...process.env, WAGGLE_NO_OPEN: "1" };
   for (const k of ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_BASE_URL", "NODE_OPTIONS", "CI", "WAGGLE_AGENT"]) delete env[k];
-  t.after(() => { // a setup page server a test started
-    try { process.kill(JSON.parse(readFileSync(join(root, ".waggle-page.json"), "utf8")).pid); } catch {}
+  t.after(() => {
+    try { process.kill(JSON.parse(readFileSync(join(root, ".waggle-page.json"), "utf8")).pid); } catch {} // a setup page a test started
+    rmSync(root, { recursive: true, force: true });
   });
   const raw = (args, { env: extraEnv, input } = {}) => {
     const r = spawnSync(process.execPath, ["--import", "./fetch.mjs", "scripts/setup.mjs", ...args],
@@ -382,5 +382,24 @@ test("the setup page hears every stop of the run that holds the lock, and nothin
   r = f.raw(["--agent", "--sites=none"]);
   assert.match(r.stdout, /WAGGLE_FAIL Move \.env out/);
   assert.deepEqual(f.events().slice(-1).map((e) => [e.t, e.text]), [["fail", "Move .env out of the Waggle folder before rerunning. Wrangler would load it and Waggle doesn’t need it."]]);
+  assert.equal(existsSync(join(f.root, ".waggle-lock")), false);
+});
+
+test("Ctrl+C at a question stops setup and tells the setup page", { skip: process.platform === "win32" && "no SIGINT to a child on Windows" }, async (t) => {
+  const f = fixture(t);
+  f.scene({ zones: ["solo.example"] });
+  const p = spawn(process.execPath, ["--import", "./fetch.mjs", "scripts/setup.mjs"], { cwd: f.root, env: f.env, stdio: ["pipe", "pipe", "pipe"] });
+  t.after(() => p.kill("SIGKILL"));
+  const exited = new Promise((ok) => p.once("exit", (code, signal) => ok({ code, signal })));
+  let out = "";
+  await new Promise((ok, no) => {
+    p.stdout.on("data", (d) => { out += d; if (/Which should Waggle count/.test(out)) ok(); });
+    setTimeout(() => no(new Error("never asked: " + out)), 15_000);
+  });
+  p.kill("SIGINT");
+  assert.deepEqual(await exited, { code: 130, signal: null });
+  const last = f.events().pop();
+  assert.equal(last.t, "fail");
+  assert.match(last.text, /stopped \(Ctrl\+C\).*npm run setup/);
   assert.equal(existsSync(join(f.root, ".waggle-lock")), false);
 });

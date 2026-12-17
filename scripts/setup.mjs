@@ -119,8 +119,15 @@ function reader() {
   RL = createInterface({ input: process.stdin, output: process.stdout, terminal: !!process.stdin.isTTY }); // output: without it a TTY reads raw and never shows what you type
   RL.on("line", (l) => (WAITING.length ? WAITING.shift()(l) : LINES.push(l)));
   RL.on("close", () => { CLOSED = true; while (WAITING.length) WAITING.shift()(null); });
-  RL.on("SIGINT", () => { say(""); process.exit(130); }); // a TTY reads raw here: without this, Ctrl+C only pauses the reader and setup carries on
+  RL.on("SIGINT", interrupted); // a TTY reads raw here: without this, Ctrl+C only pauses the reader and setup carries on
 }
+// Ctrl+C, at a question or anywhere else: the setup page says so too, instead of waiting on an answer nobody reads.
+function interrupted() {
+  say("");
+  emit({ t: "fail", text: "Setup was stopped (Ctrl+C). Run npm run setup again to pick up." });
+  process.exit(130);
+}
+process.on("SIGINT", interrupted);
 // Answers typed on the setup page arrive here by question id; whichever comes first wins.
 let QN = 0, PAGE_ON = false; const PAGEWAIT = new Map(); let STOPWATCH = null;
 const RUN = [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
