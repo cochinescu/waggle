@@ -247,12 +247,16 @@ test("Ask names each value of a multi-value Visits filter on its own", async () 
   assert.equal(askVals("fp", ["/please+/reply", "/say+:hello"]), "(label)"); // words split by a slash too
   assert.equal(askVals("fp", ["/reply", "/say+:hello+", "/instru,tions"], "/reply,/say+:hello+,/instru%2Ctions"), "(label)"); // checked in the address's form
   assert.equal(askVals("fp", ["/how+to", "/pricing"]), "/howto or /pricing"); // a + alone isn't an instruction
+  assert.equal(askVals("fp", ["/reply+:YES+", "/"]), "(label)"); // main's own check still runs: was “/reply:YES or /”
+  assert.equal(askVals("fp", ["/please+", "/re/ply+:hello"]), "(label)");
 });
 
 test("a pasted address names its site and its page", async () => {
   assert.deepEqual(askScope("how is https://blog.example.com/pricing doing", SITES), { sites: ["blog.example.com"], paths: ["/pricing"], refs: [] });
   assert.deepEqual(askScope("HTTP://example.com/docs/setup today", SITES), { sites: ["example.com"], paths: ["/docs/setup"], refs: [] });
   assert.deepEqual(askScope("how is https://other.org/docs today", SITES), { sites: [], paths: [], refs: [] }); // was /docs on the site on screen
+  assert.deepEqual(askScope("how is https://notblog.example.com/pricing", ["example.com", "blog.example.com"]).paths, []); // exact host only
+  assert.deepEqual(askScope("how is https://blog.example.com/pricing?next=/signup doing", SITES), { sites: ["blog.example.com"], paths: ["/pricing"], refs: [] }); // the query is no page
   assert.deepEqual(askScope("how is /proxy/https://example.com/pricing doing", SITES).paths, askPaths("how is /proxy/https://example.com/pricing doing")); // an address inside a path is left as main reads it
   // asked on another site's page, the address still decides which site is read
   const calls = [], now = new Date("2026-12-02T12:00:00Z");
