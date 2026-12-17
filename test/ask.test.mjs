@@ -393,3 +393,11 @@ test("of two sites named, the one after “from” is also the source", async ()
   assert.match(await lk(AB, seen, "How many visits did bravo.com get from alpha.com?"), /filter: site alpha\.com or bravo\.com; source alpha\.com;/);
   assert.match(await lk(["example.com", "blog.example.com"], ["blog.example.com", "example.org", "example.com"], "How many visits did example.com get from the blog?"), /filter: site example\.com or blog\.example\.com; source blog\.example\.com;/);
 });
+
+test("a day with no visits sends no busiest hour; a day with visits names its peak", async () => {
+  const day = (peak) => askPage({ range: { label: "Today", first: "2026-12-01", last: "2026-12-01", kind: "day", includesNow: true, to: "2026-12-01" }, hours: { now: 20, hours: Array.from({ length: 24 }, (_, i) => ({ visits: i === peak ? 5 : 0 })) } }, { v: "" });
+  const none = await askContext(day(-1));
+  assert.match(none, /^HOURS today, all sites \(hour “16:00” = 16:00–16:59\): none\.$/m);
+  assert.doesNotMatch(none, /Busiest hour/); // was “Busiest hour 00:00 with 0”
+  assert.match(await askContext(day(16)), /: 16:00 5\. Busiest hour 16:00 with 5\.$/m);
+});
