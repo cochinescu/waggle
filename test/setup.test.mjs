@@ -231,7 +231,7 @@ test("verify: a Content-Security-Policy must let the collector's script and beac
   assert.equal(cspAllows(cspOf("connect-src https:"), "connect-src", o), true);
   assert.equal(cspAllows(cspOf(null, `<meta http-equiv="Content-Security-Policy" content="connect-src 'self'">`), "connect-src", o), false);
   assert.equal(cspAllows(cspOf("connect-src *", `<meta http-equiv="content-security-policy" content="connect-src 'self'">`), "connect-src", o), false); // every policy applies
-  assert.equal(cspAllows(cspOf("connect-src http://waggle-collector.ada.workers.dev"), "connect-src", o), false);
+  assert.equal(cspAllows(cspOf("connect-src http://waggle-collector.ada.workers.dev"), "connect-src", o), true); // an http source matches its https address too
 });
 
 test("provenance: only Waggle's own remote counts", async () => {
@@ -294,7 +294,7 @@ test("verify: a bare * host after a scheme matches any host", async () => {
   assert.equal(cspAllows(cspOf("connect-src https://*"), "connect-src", o), true);
   assert.equal(cspAllows(cspOf("script-src https:; script-src-elem https://*/w.js"), "script-src", o), true);
   assert.equal(cspAllows(cspOf("script-src-elem https://*/other.js"), "script-src", o), false);
-  assert.equal(cspAllows(cspOf("connect-src http://*"), "connect-src", o), false);
+  assert.equal(cspAllows(cspOf("connect-src http://*"), "connect-src", o), true);
   assert.equal(cspAllows(cspOf("connect-src https://*.*"), "connect-src", o), false); // not a source
 });
 
@@ -308,7 +308,7 @@ test("verify: a blocked line names the directive a browser read, and a port or p
   assert.deepEqual(cspBlock(cspOf(`default-src 'self'`), "connect-src", o), { dir: "default-src", near: false });
   assert.deepEqual(cspBlock(cspOf(`connect-src ${o}/w.js`), "connect-src", o), { dir: "connect-src", near: true });
   assert.deepEqual(cspBlock(cspOf(`connect-src ${o}:8443`), "connect-src", o), { dir: "connect-src", near: true });
-  assert.deepEqual(cspBlock(cspOf(`connect-src http://waggle-collector.ada.workers.dev`), "connect-src", o), { dir: "connect-src", near: false });
+  assert.equal(cspBlock(cspOf(`connect-src http://waggle-collector.ada.workers.dev`), "connect-src", o), null);
   assert.deepEqual(cspBlock([`connect-src *`, `connect-src 'self'`], "connect-src", o), { dir: "connect-src", near: false }); // the second policy blocks it
   const v = readFileSync(new URL("../scripts/verify.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(v, /Add \$\{origin\} to (script|connect)-src\./); // verify prints the directive cspBlock found
@@ -331,4 +331,14 @@ test("verify: a block in default-src is fixed with its own directive, never by o
   assert.deepEqual(await cspStep(`default-src 'self'`), ["csp-script", `✗ example.com: its Content-Security-Policy blocks the script. Add a script-src directive with default-src’s sources plus ${o}.`]);
   assert.deepEqual(await cspStep(`default-src 'self'; script-src ${o}/w.js`), ["csp-connect", `✗ example.com: its Content-Security-Policy blocks the beacon. Add a connect-src directive with default-src’s sources plus ${o}.`]); // was “Add … to default-src”: frames, images and fonts too
   assert.deepEqual(await cspStep(`default-src ${o}/w.js`), ["csp-connect", `✗ example.com: its Content-Security-Policy blocks the beacon. Its default-src names ${o} with a port or path that leaves out /v: add a connect-src directive with default-src’s sources plus ${o}.`]);
+});
+
+test("verify: an http source or the http: scheme lets the https collector in, as CSP3 allows the upgrade", async () => {
+  const { cspAllows, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(cspAllows(cspOf("script-src https:; script-src-elem http://waggle-collector.ada.workers.dev/w.js"), "script-src", o), true);
+  assert.equal(cspAllows(cspOf("script-src https:; script-src-elem http:"), "script-src", o), true);
+  assert.equal(cspAllows(cspOf("connect-src HTTP:"), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf("connect-src ws:"), "connect-src", o), false);
+  assert.equal(cspAllows(cspOf("connect-src ftp://waggle-collector.ada.workers.dev"), "connect-src", o), false);
 });

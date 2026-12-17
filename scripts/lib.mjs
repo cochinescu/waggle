@@ -222,9 +222,10 @@ const pathCovers = (a, b) => {
   if (folder) A.pop();
   return A.every((x, i) => dec(x) === dec(B[i]));
 };
-// Every policy must allow `origin` for `dir` (falling back to default-src). Host sources: *, https:,
-// the exact origin or host, *.domain and https://* wildcards. Nonces and hashes can't vouch for an external URL
-// by themselves, so 'strict-dynamic' policies are treated as allowing it (the snippet is static).
+// Every policy must allow `origin` for `dir` (falling back to default-src). Host sources: *, https:, http:,
+// the exact origin or host, *.domain and https://* wildcards (an http source matches the https address too,
+// as CSP3 allows the upgrade). Nonces and hashes can't vouch for an external URL by themselves, so
+// 'strict-dynamic' policies are treated as allowing it (the snippet is static).
 // → null when the collector gets in, else what blocks it: the directive a browser read (script-src-elem,
 // script-src, connect-src or default-src) and `near`: it names the collector, but a port or path leaves the file out.
 export function cspBlock(policies, dir, origin) {
@@ -237,10 +238,9 @@ export function cspBlock(policies, dir, origin) {
     let near = false;
     const ok = ds[name].some((t) => {
       const v = t.toLowerCase(); // keywords, schemes and hosts match in any case; a path doesn't
-      if (v === "*" || v === "https:" || v === "'strict-dynamic'") return true;
+      if (v === "*" || v === "https:" || v === "http:" || v === "'strict-dynamic'") return true;
       const m = t.match(/^(?:(https?):\/\/)?(\*|(\*\.)?([a-z0-9.-]+))(?::(\d+|\*))?(\/.*)?$/i); // host: *, *.domain or a name
       if (!m || v.startsWith("'")) return false;
-      if (m[1] && m[1].toLowerCase() !== "https") return false;
       const host = m[2] === "*" || (m[3] ? u.hostname.endsWith("." + m[4].toLowerCase()) : u.hostname === m[4].toLowerCase());
       if (!host) return false;
       // a port in the source must be the collector's, a path must cover the file
