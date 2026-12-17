@@ -236,6 +236,6 @@ test("verify: a Content-Security-Policy must let the collector's script and beac
 
 test("provenance: only Waggle's own remote counts", async () => {
   const { officialRemote } = await import("../scripts/lib.mjs");
-  for (const u of ["https://github.com/marele/waggle", "https://github.com/marele/waggle.git", "git@github.com:marele/waggle.git", "git@github.com:marele/waggle\n"]) assert.equal(officialRemote(u), true, u);
-  for (const u of ["https://github.com/evil/waggle", "https://github.com/marele/waggle-fork", "https://github.com.evil.io/marele/waggle", "", "file:///tmp/waggle"]) assert.equal(officialRemote(u), false, u);
+  for (const u of ["https://github.com/marele/waggle", "https://github.com/marele/waggle.git", "git@github.com:marele/waggle.git", "git@github.com:marele/waggle\n", "ssh://git@github.com/marele/waggle.git", "https://github.com/Marele/Waggle"]) assert.equal(officialRemote(u), true, u);
+  for (const u of ["https://github.com/evil/waggle", "https://github.com/marele/waggle-fork", "https://github.com.evil.io/marele/waggle", "", "file:///tmp/waggle", "ssh://git@github.com.evil.io/marele/waggle.git", "ssh://evil@github.com/marele/waggle.git"]) assert.equal(officialRemote(u), false, u);
 });

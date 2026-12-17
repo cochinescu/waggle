@@ -235,4 +235,4 @@ export function cspAllows(policies, dir, origin) {
 }
 
 // The official Waggle remote: https or ssh, .git optional. Provenance is checked against this only.
-export const officialRemote = (u) => /^(https:\/\/github\.com\/|git@github\.com:)marele\/waggle(\.git)?\/?$/.test(String(u || "").trim());
+export const officialRemote = (u) => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)marele\/waggle(\.git)?\/?$/i.test(String(u || "").trim()); // GitHub names ignore case
