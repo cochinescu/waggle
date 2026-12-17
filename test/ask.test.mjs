@@ -411,3 +411,12 @@ test("a site's name inside a hyphenated hostname is not the site, and leaves no 
   assert.deepEqual(matchSites("how is alpha.com doing", ["alpha.com"]), ["alpha.com"]);
   assert.deepEqual(matchSites("how is the alpha-shop.com site", ["alpha-shop.com"]), ["alpha-shop.com"]);
 });
+
+test("a source in quotes or brackets after “from” is still the source", () => {
+  const AB = ["alpha.com", "bravo.com"], seen = ["alpha.com", "reddit.com"];
+  // was refs []: both sites' whole traffic
+  assert.deepEqual(askScope("How many visits did bravo.com get from \"alpha.com\"?", AB, seen), { sites: ["alpha.com", "bravo.com"], paths: [], refs: ["alpha.com"] });
+  assert.deepEqual(askScope("bravo.com visits from “alpha.com”", AB, seen).refs, ["alpha.com"]);
+  assert.deepEqual(askScope("bravo.com visits via (alpha.com)", AB, seen).refs, ["alpha.com"]);
+  assert.deepEqual(askScope("bravo.com visits from `alpha`", AB, seen).refs, ["alpha.com"]);
+});

@@ -94,8 +94,9 @@ export function siteScope(q, sites) {
   }
   return [out, qc, src];
 }
-// A site named right after a source word (“from alpha.com”, “via the blog”, “referred by alpha”).
-const FROM = /\b(?:from|via|referred by)\s+(?:the\s+)?$/;
+// A site named right after a source word (“from alpha.com”, “via the blog”, “referred by alpha”), quoted or
+// bracketed or not (from “alpha.com”, via (alpha.com)).
+const FROM = /\b(?:from|via|referred by)\s+(?:the\s+)?["'“‘`(\[<]*$/;
 export const matchSites = (q, sites) => siteScope(q, sites)[0];
 // Stored strings come from visitors (paths, referrers, utm labels): only short tokens of safe characters
 // reach the model, and a token that reads like a run of instruction words is dropped altogether.
