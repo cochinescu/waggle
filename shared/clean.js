@@ -61,13 +61,14 @@ export function idLike(seg) {
   const d = decode(String(seg || ""));
   if (!d) return false;
   if (d.lastIndexOf("@") > 0) return true; // email addresses in invite or unsubscribe links; /@handle and /@scope/pkg are names
-  if (UUID.test(d)) return true;
-  if (/^\+?\d{7,}$/.test(d)) return true; // a long number on its own (order ids, phone numbers); /2026 and /12345 stay
+  const t = d.replace(/^@/, ""); // a leading @ is judged by what follows it: /@a8Kz2Q is still a token
+  if (UUID.test(t)) return true;
+  if (/^\+?\d{7,}$/.test(t)) return true; // a long number on its own (order ids, phone numbers); /2026 and /12345 stay
   // A long lowercase run with digits and no separator (/invite/abcdefghijklmnop123456aa): a code, not a slug.
-  if (/^[a-z0-9]{20,}$/.test(d) && (d.match(/\d/g) || []).length >= 4) return true;
+  if (/^[a-z0-9]{20,}$/.test(t) && (t.match(/\d/g) || []).length >= 4) return true;
   // JWT-like: two or three dotted base64url parts, each long (index.html and v1.2.3 stay)
-  if (/^[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]{6,})?$/.test(d) && /\d/.test(d) && /[A-Z]/.test(d) && /[a-z]/.test(d)) return true;
-  return d.split(/[-_.~+,;=:]/).some(tokenPart);
+  if (/^[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]{6,})?$/.test(t) && /\d/.test(t) && /[A-Z]/.test(t) && /[a-z]/.test(t)) return true;
+  return t.split(/[-_.~+,;=:]/).some(tokenPart);
 }
 
 export function cleanPath(p) {

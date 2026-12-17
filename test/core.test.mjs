@@ -371,6 +371,9 @@ test("a path part with @ is collapsed when it holds an address; handles and pack
   const cases = [
     ["/@alice", "/@alice"], ["/@alice/my-first-post", "/@alice/my-first-post"], ["/package/@babel/core", "/package/@babel/core"], ["/users/@me/settings", "/users/@me/settings"], // were /*, /*/my-first-post, /package/*/core, /users/*/settings
     ["/u/jane@example.com", "/u/*"], ["/unsubscribe/jane%40example.com", "/unsubscribe/*"], ["/invite/jane@localhost", "/invite/*"], ["/@alice@mastodon.social", "/*"],
+    // A token behind a leading @ is still a token, as it was before the @ rule changed.
+    ["/invite/@a8Kz2Q", "/invite/*"], ["/invite/%40a8Kz2Q", "/invite/*"], ["/reset/@abcdefghijklmnop123456aa", "/reset/*"], ["/invite/@abcdefabcdefabcdef", "/invite/*"],
+    ["/@eyJhbGciOiJIUzI1NiJ9xYz12345", "/*"], ["/reset/@3f2a9c1be0d84a7f9e1c2b3a4d5e6f70", "/reset/*"], ["/@1234567", "/*"], ["/@x7k2p9", "/*"], ["/@12345678", "/*"],
   ];
   for (const [p, want] of cases) assert.equal(cleanPath(p), want, p);
 });
