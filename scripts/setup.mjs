@@ -529,10 +529,12 @@ async function subdomain() {
 }
 
 // Analytics Engine has to be switched on once per account, in the dashboard (no API for it).
-async function deployWorker(dir, label) {
+// `stopped` runs whenever the deploy didn't finish, before setup waits or stops.
+async function deployWorker(dir, label, stopped = async () => {}) {
   for (;;) {
     const r = wrangler(["deploy"], { cwd: join(ROOT, dir), quiet: true });
     if (r.ok) return r;
+    await stopped();
     if (/10089|enable Analytics Engine/i.test(r.all)) {
       if (AGENT) need("analytics-engine", "in the browser (one click, free)", [
         ["Open Analytics Engine and click Enable:", `https://dash.cloudflare.com/${state.accountId}/workers/analytics-engine`],
@@ -566,6 +568,20 @@ async function collectorNow() {
   const hosts = dom.result.filter((d) => d && d.service === "waggle-collector" && typeof d.hostname === "string").map((d) => d.hostname.toLowerCase());
   return { workersDev: sub.result ? sub.result.enabled !== false : true, hosts: [...new Set(hosts)].sort() };
 }
+// A Worker as Cloudflare lists it now: { tag, created }, null when there is none, undefined when unreadable.
+async function workerNow(name) {
+  const r = await cf(token(), `/accounts/${state.accountId}/workers/scripts`).catch(() => null);
+  return r && r.ok && Array.isArray(r.result) ? scanOf(r.result, []).workers[name] || null : undefined;
+}
+// A first collector deploy that didn't finish: record by identity the Worker it left behind, if any, so only
+// that Worker counts as this folder's own later (an adopted one with the same name keeps the owner's settings).
+async function collectorStopped() {
+  if (state.collectorStarted !== true || state.collectorRoute) return;
+  const w = await workerNow("waggle-collector");
+  if (w === undefined) return; // can't tell: the next run treats it as someone else's
+  if (w) state.collectorHalfMade = w; else state.collectorStarted = false; // nothing was made
+  save();
+}
 async function checkRoute(want) {
   const got = await collectorNow().catch(() => null);
   if (!got) die("The collector is deployed, but its address settings (Custom Domains, workers.dev) couldn’t be read back from Cloudflare to confirm them. Check them in the dashboard (Workers & Pages → waggle-collector → Settings → Domains & Routes), then run it again.");
@@ -590,16 +606,19 @@ async function deploy(stored) {
   if (!route) die("Couldn’t read the collector’s address settings (Custom Domains, workers.dev) from Cloudflare. Nothing was deployed; run it again in a minute.");
   // A first deploy that stopped half way (Analytics Engine still off on a new account) leaves the Worker
   // with workers.dev off. That isn't the owner's choice: until a collector deploy has finished once, it goes public.
-  // Whose Worker it is comes from the record, not from this run's flags: none existed when this folder first got here
-  // (fresh), so a half-made one found later is this folder's own. --adopt is also passed to approve that very Worker,
-  // and by hand adoption is typed, so the flag said neither.
-  if (route.fresh && !state.collectorStarted) { state.collectorStarted = true; save(); }
-  if (!state.collectorRoute && state.collectorStarted && !route.workersDev && !route.hosts.length) route = { workersDev: true, hosts: [] }; // an adopted collector keeps the owner’s settings
+  // Whose Worker it is comes from the record, not from this run's flags: none existed when this folder started its
+  // first deploy (fresh), and the one that deploy left behind was recorded by identity (collectorStopped). --adopt is
+  // also passed to approve that very Worker, and by hand adoption is typed, so the flag said neither.
+  if (route.fresh) { state.collectorStarted = true; delete state.collectorHalfMade; save(); }
+  const halfMade = !state.collectorRoute && !route.workersDev && !route.hosts.length && !!state.collectorHalfMade
+    && sameWorker(state.collectorHalfMade, await workerNow("waggle-collector"));
+  if (halfMade) route = { workersDev: true, hosts: [] }; // an adopted collector keeps the owner’s settings
   if (!route.workersDev && !route.hosts.length) flagWarn("The collector’s workers.dev address is off and it has no Custom Domain; setup keeps it that way, so check your sites reach it through a route of your own.");
   else if (!route.workersDev || route.hosts.length) note(`keeping the collector’s address: ${route.hosts.join(", ") || "workers.dev"}${route.workersDev ? "" : " (workers.dev off)"}`);
   writeFileSync(join(ROOT, "collector/wrangler.jsonc"), renderCollector(readFileSync(join(ROOT, "collector/wrangler.template.jsonc"), "utf8"), { __SALT_KV_ID__: state.saltKv, __SETTINGS_KV_ID__: state.settingsKv, __ACCOUNT_ID__: state.accountId }, route));
-  let r = await deployWorker("collector", "Collector");
+  let r = await deployWorker("collector", "Collector", collectorStopped);
   await ownWorker("waggle-collector"); // before anything else can fail
+  delete state.collectorHalfMade;
   state.collectorRoute = { workersDev: route.workersDev, hosts: route.hosts };
   state.collectorDev = urlFrom(r.out) || state.collectorDev || (state.collector && /\.workers\.dev$/.test(state.collector) ? state.collector : "");
   state.collector = collectorUrl({ ...route, devUrl: state.collectorDev }) || state.collector;
@@ -843,7 +862,7 @@ async function uninstall() {
     else { failed++; say(RED(`  ✗ couldn’t remove a KV store: ${((r && r.errors[0] && r.errors[0].message) || "Cloudflare didn’t answer").slice(0, 200)}`)); }
   }
   if (failed) die("Some stores are left; run npm run uninstall again to finish.");
-  for (const k of ["team", "aud", "installed", "accessShown", "meKey", "adopted", "approved", "pendingAdopt", "owned", "collectorRoute", "collectorDev", "collectorStarted"]) delete state[k];
+  for (const k of ["team", "aud", "installed", "accessShown", "meKey", "adopted", "approved", "pendingAdopt", "owned", "collectorRoute", "collectorDev", "collectorStarted", "collectorHalfMade"]) delete state[k];
   save();
   say(`\n${GREEN(B("✓ Waggle is removed."))} ${DIM("Your waggle.config.json stays here if you install again.")}`);
 }

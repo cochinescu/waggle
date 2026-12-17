@@ -262,3 +262,35 @@ test("Settings reach KV from a private file, never as one long command-line argu
   }
   assert.equal(f.kv("config").name, "Ada");
 });
+
+const AE = { halfMade: true, text: "code: 10089 You need to enable Analytics Engine" };
+const ARGS = ["--sites=none", "--timezone=UTC"];
+
+test("a collector this folder's stopped first deploy left behind gets its workers.dev address", (t) => {
+  const f = fixture(t);
+  f.scene({ fail: { "waggle-collector": AE } });
+  let r = f.run(ARGS);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stdout, /WAGGLE_NEED analytics-engine/);
+  f.scene({ ...f.scene(), fail: {} }); // Analytics Engine is on now; the half-made Worker has workers.dev off
+  r = f.run(ARGS);
+  assert.match(r.stdout, /WAGGLE_NEED adopt/);
+  r = f.run([...ARGS, "--adopt"]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(f.workersDev(), "true");
+  assert.match(r.stdout, /WAGGLE_DONE .*waggle-collector\.acme\.workers\.dev/);
+});
+
+test("a first deploy that made nothing never makes a later, adopted collector this folder's own", (t) => {
+  const f = fixture(t);
+  f.scene({ fail: { "waggle-collector": { text: "network error" } } });
+  let r = f.run(ARGS);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  // Someone's own collector appears, with workers.dev switched off on purpose (behind a route of theirs).
+  f.scene({ workers: [{ id: "waggle-collector", tag: "owner-tag" }], collectorDev: false });
+  r = f.run(ARGS);
+  assert.match(r.stdout, /WAGGLE_NEED adopt/);
+  r = f.run([...ARGS, "--adopt"]);
+  assert.equal(f.scene().collectorDev, false, r.stdout); // its workers.dev address stays off
+  assert.doesNotMatch(r.stdout, /WAGGLE_DONE/);
+});
