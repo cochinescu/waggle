@@ -225,6 +225,11 @@ test("forgetOthers keeps an expiry on the KV list, like rememberMe", async () =>
   await forgetOthers(env, "90.1.1.1", now + 2000);
   assert.equal(Object.keys(stored.nets).length, 1);
   assert.deepEqual(puts.at(-1), { expirationTtl: Math.ceil((1000 + ME_TTL - 2000) / 1000) }); // was written with no expiry: kept until uninstall
+  // from the older network: the list carries that network's own expiry, not the newest one's
+  _resetMe(); stored = null; await rememberMe(env, "81.2.3.4", now); _resetMe(); await rememberMe(env, "90.1.1.1", now + 1000);
+  await forgetOthers(env, "81.2.3.4", now + 2000);
+  assert.deepEqual(Object.values(stored.nets), [now + ME_TTL]);
+  assert.deepEqual(puts.at(-1), { expirationTtl: Math.ceil((ME_TTL - 2000) / 1000) });
   _resetMe(); await forgetOthers(env, "77.7.7.7", now + 3000); // from a network that isn't on the list: nothing is kept
   assert.deepEqual(stored.nets, {}); assert.deepEqual(puts.at(-1), { expirationTtl: 60 });
 });
