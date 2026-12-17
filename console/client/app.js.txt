@@ -481,7 +481,8 @@
     const per = (v.sites || []).slice().sort((a, b) => b.visits - a.visits || b.people - a.people);
     const tot = t ? t.visits : null, pv = t ? t.views : null, ppl = t ? t.people : null; // null renders as "–", never as 0
     const why = day ? (r.includesNow ? "vs the same time yesterday" : "vs the day before") : r.versus;
-    const ndays = Math.round((dayParse(r.last) - dayParse(r.first)) / 864e5) + 1;
+    // A running month's range.last is the month's last day; range.today is the last day with data.
+    const rEnd = r.today || r.last, ndays = Math.round((dayParse(rEnd) - dayParse(r.first)) / 864e5) + 1;
     const dayWord = day ? (r.includesNow ? "today" : r.label === "Yesterday" ? "yesterday" : "on " + nice(r.to)) : "";
     const rlab = r.label;
     // series: the range's days (for one day: the last 14 days, for the sparklines)
@@ -543,7 +544,7 @@
     const mapCard = `<section class="card mapcard rv"><div class="m"><div class="hd2">Where visits come from<span>${ct ? ct.filter((x) => x.key).length : 0} ${ct && ct.filter((x) => x.key).length === 1 ? "country" : "countries"} · ${esc(rlab.toLowerCase())}</span></div><svg id="worldmap-slot"></svg></div>${board("Countries", esc(rlab), ct ? rows(ct.map((x) => [x.key, x.visits]), { c: "var(--sec)", pre: (k) => flag(k), lab: (k) => esc(ctry(k)), max: 7, whole: tot ?? 0, click: (x) => vlink({ fc: x[0] || "XX" }) }) : `<p class="empty">Couldn’t load this just now.</p>`)}</section>`;
     const B = v.boards || {};
     for (const s of per) { const m = s.series || {}; if (Object.keys(m).length > 1) SPKH[s.site] = m; } // light reads carry today only
-    const wk = Array.from({ length: 7 }, (_, i) => dayAdd(r.last, i - 6)).filter((d) => S.some((x) => x.d === d)); // the 7 days up to the range's last
+    const wk = Array.from({ length: 7 }, (_, i) => dayAdd(rEnd, i - 6)).filter((d) => S.some((x) => x.d === d)); // the 7 days up to the range's last elapsed day
     const boards = `<section class="grid4 mt">
       ${board("Sites", esc(rlab), v.sites ? rows(per.map((s) => [s.site, s.visits, s.site]), { click: (x) => siteLink(x[2]), max: 7, site: true, whole: tot ?? 0, trend: wk.length > 1 ? (x) => { const m = (per.find((s) => s.site === x[2]) || {}).series || {}; const h = { ...(SPKH[x[2]] || {}), ...m }; return wk.map((d) => (h[d] && h[d].visits) || 0); } : null }) : `<p class="empty">Couldn’t load this just now.</p>`, "bsites")}
       ${board("Referrers", esc(rlab), B.sources ? rows(B.sources.map((x) => [x.key, x.visits]), { c: "var(--sec)", lab: srcLab(B.sources), whole: tot ?? 0, click: (x) => vlink({ fr: x[0] || "(direct)" }) }) : `<p class="empty">Couldn’t load this just now.</p>`)}
@@ -943,7 +944,7 @@
     const live = all.filter((s) => s.visits).sort((a, b) => b.visits - a.visits), quiet = all.filter((s) => !s.visits);
     const tot = live.reduce((a, s) => a + s.visits, 0);
     const ds = [];
-    for (let d = r.first; d <= r.last; d = dayAdd(d, 1)) ds.push(d);
+    for (let d = r.first; d <= (r.today || r.last); d = dayAdd(d, 1)) ds.push(d); // a running month stops at today
     const axis = day ? ["00:00", "12:00", "24:00"] : [nice(ds[0]), nice(ds[Math.floor(ds.length / 2)]), r.includesNow ? "Today" : nice(ds[ds.length - 1])];
     const pages = (v.boards && v.boards.pages) || [];
     const card = (s) => {
