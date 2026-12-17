@@ -5,7 +5,11 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
 const src = readFileSync(new URL("../console/client/app.js.txt", import.meta.url), "utf8");
-const line = (start) => src.match(new RegExp("^ *" + start + ".*$", "m"))[0];
+// A source line by how it starts, or the page script from one line to the end of another. A
+// missing piece fails as an assertion that names it, not as a TypeError.
+const line = (start) => { const m = src.match(new RegExp("^ *" + start + ".*$", "m")); assert.ok(m, `app.js.txt has no line starting ${start}`); return m[0]; };
+const span = (from, to) => { const i = src.indexOf(from), j = src.indexOf(to, i); assert.ok(i >= 0 && j > i, `app.js.txt has no ${from} … ${to}`); return src.slice(i, src.indexOf("\n", j)); };
+const days = [line("const dayParse = "), line("const dayAdd = ")].join("\n");
 
 test("fmt never prints 1000k", () => {
   const fmt = runInNewContext(line("const fmt = ") + "\nfmt");
@@ -14,8 +18,36 @@ test("fmt never prints 1000k", () => {
 });
 
 test("a running month counts its days up to today", () => {
-  const days = (r) => runInNewContext(line("const dayParse = ") + "\n" + line("const rEnd = ") + "\nndays", { r });
-  assert.equal(days({ first: "2026-12-01", last: "2026-12-31", today: "2026-12-17" }), 17); // was 31
-  assert.equal(days({ first: "2026-11-01", last: "2026-11-30", today: "2026-11-30" }), 30);
-  assert.equal(days({ first: "2026-12-11", last: "2026-12-17" }), 7);
+  const nd = (r) => runInNewContext(line("const dayParse = ") + "\n" + line("const rEnd = ") + "\nndays", { r });
+  assert.equal(nd({ first: "2026-12-01", last: "2026-12-31", today: "2026-12-17" }), 17); // was 31
+  assert.equal(nd({ first: "2026-11-01", last: "2026-11-30", today: "2026-11-30" }), 30);
+  assert.equal(nd({ first: "2026-12-11", last: "2026-12-17" }), 7);
+});
+
+test("the Sites board sparklines end at the running month's last elapsed day", () => {
+  const S = Array.from({ length: 17 }, (_, i) => ({ d: `2026-12-${String(i + 1).padStart(2, "0")}` })); // 1–17 Dec have data
+  const wk = (r) => [...runInNewContext(days + "\n" + line("const rEnd = ") + "\n" + line("const wk = ") + "\nwk", { r, S })];
+  assert.deepEqual(wk({ first: "2026-12-01", last: "2026-12-31", today: "2026-12-17" }), ["2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"]); // was none: 25–31 Dec hold no data
+  assert.equal(wk({ first: "2026-12-11", last: "2026-12-17" }).length, 7);
+});
+
+test("arrow keys step the range only without a modifier", () => {
+  const press = (e) => {
+    const went = [];
+    runInNewContext(`((e) => {\n${span("if (!last || !last.range || funnel?.draft", 'e.key === "ArrowRight"')}\n})(e)`, { e: { key: "ArrowLeft", ...e }, last: { range: {} }, funnel: null, q: {}, stepLink: (_, n) => "?step=" + n, go: (u) => went.push(u) });
+    return went;
+  };
+  assert.deepEqual(press({}), ["?step=-1"]);
+  assert.deepEqual(press({ key: "ArrowRight" }), ["?step=1"]);
+  for (const m of ["altKey", "metaKey", "ctrlKey", "shiftKey"]) assert.deepEqual(press({ [m]: true }), [], m); // Alt+← and ⌘← are the browser's Back
+});
+
+test("the hero chart draws its end dot for a single point", () => {
+  const h = span("  function hero(", "el.innerHTML = g;").replace(/el\.innerHTML = g;.*$/, "return g; }");
+  const dots = (vals, o) => [...runInNewContext(h + "\nhero({ id: 'hchart', clientWidth: 800, setAttribute() {} }, vals, null, vals.map(String), null, null, o)", {
+    vals, o, $: () => ({ classList: { contains: () => false } }), untip() {}, esc: String, fmt: String, heroArgs: null,
+  }).matchAll(/<circle class="data" cx="([\d.]+)"/g)].map((m) => +m[1]);
+  assert.deepEqual(dots([7], { partial: true }), [380]); // the 1st of a running month: one day, one dot
+  assert.deepEqual(dots([3, 5], { partial: true }), [760]);
+  assert.deepEqual(dots(Array(24).fill(0), { upto: 0, now: 0.5, partial: true }), [0]); // 00:00–00:59 today: the dot sits on the first hour
 });
