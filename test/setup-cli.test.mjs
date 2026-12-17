@@ -231,3 +231,19 @@ test("a reinstall seeds Settings from waggle.config.json with known, checked key
     assert.deepEqual(c.funnels.map((x) => x.id), ["signup"], key); // a reinstall keeps funnels
   }
 });
+
+test("a reinstall starts Ask AI, Agent access and Search Console off, and says so", (t) => {
+  const f = fixture(t);
+  f.scene({});
+  // The file is the last deploy's copy: a switch turned off in Settings since then is still on here.
+  writeFileSync(join(f.root, "waggle.config.json"), JSON.stringify({ name: "", timezone: "UTC", sites: ["example.com"], funnels: [FUNNEL], ask: true, mcp: true, searchConsole: true }));
+  const r = f.run(["--timezone=UTC"]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  for (const key of ["config", "config:last"]) {
+    const c = f.kv(key);
+    assert.deepEqual([c.ask, c.mcp, c.searchConsole], [false, false, false], key);
+    assert.equal(c.funnels.length, 1, key);
+  }
+  const done = JSON.parse(r.stdout.match(/^WAGGLE_DONE (.*)$/m)[1]);
+  assert.ok(done.warnings.some((w) => /Ask AI, Agent access and Search Console.*Settings/.test(w)), done.warnings);
+});

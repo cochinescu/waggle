@@ -340,7 +340,13 @@ function checkSeed(c) {
   if (c.timezone && !validTz(c.timezone)) die(`waggle.config.json: “${c.timezone}” isn’t a timezone name (like Europe/London).`);
   // Every deploy writes the whole of Settings into this file, so a reinstall gets all of it back (funnels,
   // Ask, MCP, Search Console…), not only these three: checked as the Workers check it, known keys only.
-  return loadConfig({ ...c, sites });
+  const seed = loadConfig({ ...c, sites });
+  // The switches start off: the file is the last deploy's copy, and one turned off in Settings since then
+  // (Agent access with a service token still allowed in Access, say) must not come back on by itself.
+  const on = [["ask", "Ask AI"], ["mcp", "Agent access"], ["searchConsole", "Search Console"]].filter(([k]) => seed[k]);
+  for (const [k] of on) seed[k] = false;
+  if (on.length) flagWarn(`${on.map(([, l]) => l).join(", ").replace(/, ([^,]*)$/, " and $1")} ${on.length > 1 ? "start" : "starts"} off after a reinstall. Switch ${on.length > 1 ? "them" : "it"} on again in Settings if you use ${on.length > 1 ? "them" : "it"}.`);
+  return seed;
 }
 
 async function settings() {
