@@ -80,12 +80,13 @@ const PATH_AT = String.raw`(?:(?<![a-z0-9])|(?<=\.(?:[a-z]{2,63}|xn--[a-z0-9-]{1
 // and a matched name is taken out, so “blog.example.com” never also counts as example.com. A name is a
 // whole word, however it is punctuated (blog.example.com, blog example): “chat” is not found in chatgpt.
 // Nor is it a label of another hostname: acme.dev and news.example.com are not acme.com or example.com.
+// A hyphen joins labels too: alpha-shop.com and my-alpha.com are not alpha.com.
 export function siteScope(q, sites) {
   let qc = String(q).toLowerCase().replace(new RegExp(PATH_AT + "\\/[a-z0-9/_.-]*", "g"), " ") // a page path (/docs) is never a site name
     .replace(/(?<![a-z0-9.-])www\./g, "");
   const out = [], src = [];
   for (const [tok, site] of siteTokens(sites)) { // every name of a matched site is cut, not only the first found
-    const cut = qc.replace(new RegExp("(?<![a-z0-9]|[a-z0-9]\\.)" + tok.split("").join("[^a-z0-9]*") + "(?![a-z0-9]|\\.[a-z0-9])", "g"), (m, at, all) => {
+    const cut = qc.replace(new RegExp("(?<![a-z0-9-]|[a-z0-9]\\.)" + tok.split("").join("[^a-z0-9]*") + "(?![a-z0-9-]|\\.[a-z0-9])", "g"), (m, at, all) => {
       if (FROM.test(all.slice(0, at)) && !src.includes(site)) src.push(site);
       return " ";
     });
