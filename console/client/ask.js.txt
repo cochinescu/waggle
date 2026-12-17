@@ -3,7 +3,8 @@ export function askPanel(page, {
   color, ctry, dk, esc, flag, fmt, hh, isDemo, lparts,
   mark, nextRoom, nice, pEst, render, reserve, siteLink, sizes, source,
   todayOf,
-  fSel = (k) => (page.query[k] ? [page.query[k]] : []), // a tab opened before the deploy that added fSel passes none: the filter is read as one value until it reloads
+  // a tab opened before the deploy that added fSel passes none: the filter list is split here as app.js splits it
+  fSel = (k) => (page.query[k] ? (["fs", "fp", "fr", "fc", "fd"].includes(k) ? String(page.query[k]).split(",").map((v) => v.replace(/%2C|%25/gi, (m) => (m.toUpperCase() === "%2C" ? "," : "%"))) : [page.query[k]]) : []),
 }) {
   // ── Ask AI (off unless switched on in Settings) ─────────────────────────
   // The Ask pill grows into a floating box beside the dock (one shape, critically damped spring); the

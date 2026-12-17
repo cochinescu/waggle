@@ -298,13 +298,37 @@ test("a slash inside a word or a date is not a page path", () => {
   assert.deepEqual(askScope("how is https://blog.example.com/pricing?x=/y doing", SITES), { sites: ["blog.example.com"], paths: ["/pricing"], refs: [] });
 });
 
-test("Ask still opens in a tab loaded before fSel was passed in", async () => {
+// The real askPanel over a stub DOM: opens the demo question and returns the context sent to /api/ask.
+// deps override the panel's own (leave fSel out to run as a tab loaded before it was passed in).
+async function askContext(page, deps = {}) {
   const { readFileSync } = await import("node:fs");
   const { runInNewContext } = await import("node:vm");
-  const src = readFileSync(new URL("../console/client/ask.js.txt", import.meta.url), "utf8");
-  const def = src.match(/^  fSel = (.*?), \/\/.*$/m)[1];
-  const fSel = runInNewContext("(" + def + ")", { page: { query: { fp: "/pricing,/docs", fr: "" } } });
-  assert.deepEqual([...fSel("fp")], ["/pricing,/docs"]); assert.deepEqual([...fSel("fr")], []); // one value, as before the list was split: no throw
+  const src = readFileSync(new URL("../console/client/ask.js.txt", import.meta.url), "utf8").replace(/^export /m, "");
+  const el = () => { const kept = new Map(); return new Proxy(() => el(), { get: (_, k) => (kept.has(k) ? kept.get(k) : k === Symbol.toPrimitive ? () => "" : k === Symbol.iterator ? function* () {} : k === "then" ? undefined : k === "length" ? 0 : el()), set: (_, k, v) => (kept.set(k, v), true) }); };
+  const askPanel = runInNewContext(src + "\naskPanel", {
+    document: el(), matchMedia: () => ({ matches: true, addEventListener() {} }), addEventListener() {}, sessionStorage: { getItem: () => null, setItem() {} },
+    innerWidth: 1024, innerHeight: 800, DOMMatrix: class { m41 = 0; }, getComputedStyle: () => ({}), setTimeout, clearTimeout, AbortController, structuredClone,
+  });
+  let sent; const got = new Promise((ok) => (sent = ok));
+  const none = () => "";
+  const panel = askPanel(page, {
+    $: el, activeF: () => [], ago: none, allSites: () => [], bars: none, clock: () => "12:00", closeFM() {}, closeMenu() {}, color: none, ctry: (c) => c, dk: () => "here", esc: String, flag: none,
+    fmt: String, hh: (h) => String(h).padStart(2, "0") + ":00", isDemo: () => true, lparts: () => [12, 0], mark: none, nextRoom: () => Date.now(), nice: String, pEst: () => false, render() {}, reserve: async () => true,
+    siteLink: none, sizes() {}, source: String, todayOf: () => "2026-12-01",
+    api: async (url, o) => { sent(o.body.ctx); return { json: () => ({ error: "x" }) }; },
+    ...deps,
+  });
+  panel.afterPaint(true); panel.openDemo();
+  return Promise.race([got, new Promise((_, no) => setTimeout(() => no(new Error("no question was sent")), 1000))]);
+}
+const askPage = (last, query = {}) => ({ query: { v: "visits", ...query }, last: { range: { label: "Last 7 days", first: "2026-11-25", last: "2026-12-01", kind: "range" }, timezone: "UTC", all: ["a.com"], ...last }, lastHere: "here", busy: false });
+
+test("Ask still opens in a tab loaded before fSel was passed in, and names each filter value", async () => {
+  const visits = { by: [["a.com", "US", 3, 4]], sampled: false };
+  const ctx = await askContext(askPage({ visits }, { fp: "/pricing,/docs" }), { activeF: () => [["fp", "Page"]] });
+  assert.match(ctx, /filtered\): page is \/pricing or \/docs\./); // was “/pricing/docs”, one page that doesn't exist
+  const ctx2 = await askContext(askPage({ visits }, { fp: "/search/a%2Cb,/x" }), { activeF: () => [["fp", "Page"]] });
+  assert.match(ctx2, /page is \/search\/ab or \/x\./); // %2C is a comma inside one value, as the app reads it
 });
 
 test("a path after any punctuation is a page; only a slash after a letter or digit is not", async () => {
