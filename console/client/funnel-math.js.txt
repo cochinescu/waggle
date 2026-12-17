@@ -202,10 +202,13 @@ export function funnelSuggestions(data) {
   for (const e of events) for (const p of pages) shells.push([p, e]);
   if (pages.length > 1) shells.push(pages.slice(0, 2));
   // The two busiest events, in the order people did them: their totals (and, on a tie, their names) don't say which came first.
+  // Only events seen per person can show that order; a dated event (counted per day, data.tail) is not linked to
+  // anyone, so its cohort count could read as more than 100% and the pair keeps its plain order.
   const [a, b] = events;
   if (b && !shells.some((s) => [a, b].includes(s[0]) && [a, b].includes(s[1]))) {
     const n = (steps) => funnelStats(data, shell(steps)).counts[1];
-    shells.push(n([b, a]) > n([a, b]) ? [b, a] : [a, b]);
+    const linked = ![a, b].some((s) => data.tail.some((r) => r.event === s.key));
+    shells.push(linked && n([b, a]) > n([a, b]) ? [b, a] : [a, b]);
   }
   return shells.slice(0, 12).map((steps, i) => {
     const f = shell(steps);

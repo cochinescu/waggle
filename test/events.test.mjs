@@ -340,3 +340,15 @@ test("an event-to-event suggestion follows the order people did the two events i
   const rows = [...["a", "b", "c"].flatMap((p) => [at(1, p, "trial"), at(2, p, "payment")]), at(1, "d", "payment"), at(2, "d", "trial"), at(1, "e", "payment"), at(1, "f", "payment")];
   assert.deepEqual(offered(rows), [["trial → payment", [4, 3]]]);
 });
+
+test("a pair with a dated event keeps its plain order: no suggestion over 100%", () => {
+  const rows = [], tail = [];
+  for (const [d, path] of [["2026-12-02", "/a"], ["2026-12-03", "/b"]]) {
+    for (const p of ["1", "2", "3", "4", "5"]) rows.push({ t: Date.parse(d) + 1, d, person: d + p, path, event: "", visit: "1", country: "GB", device: "desktop" });
+    rows.push({ t: Date.parse(d) + 2, d, person: d + "1", path, event: "trial", visit: "", country: "GB", device: "desktop" });
+    tail.push({ d, event: "paid", age: 2, n: 1 }, { d, event: "paid", age: 3, n: 1 }, { d, event: "paid", age: 4, n: 2 });
+  }
+  const offered = funnelSuggestions(funnelRows(rows, tail, x, "2026-12-10"));
+  assert.ok(!offered.some((s) => s.name === "trial → paid")); // was offered at [2, 4], “about 200% made it”
+  for (const s of offered) assert.ok(s.counts[1] <= s.counts[0], s.name);
+});
