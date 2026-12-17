@@ -132,7 +132,7 @@ async function serve({ demo } = {}) {
       req.on("end", () => {
         let a; try { a = JSON.parse(body); } catch { res.writeHead(400, sec).end(); return; }
         const bad = (why) => res.writeHead(400, { ...sec, "content-type": "application/json" }).end(JSON.stringify(why));
-        if (typeof a.id !== "string" || a.id.length > 40) { bad({ error: "body" }); return; }
+        if (!a || typeof a.id !== "string" || a.id.length > 40) { bad({ error: "body" }); return; } // JSON null is a body too
         // A list of sites comes as an array of hosts (100 at most, like Waggle), anything else as one line.
         if (Array.isArray(a.value)) {
           if (a.value.length > MAX_SITES) { bad({ error: "too-many", max: MAX_SITES }); return; }
