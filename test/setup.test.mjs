@@ -262,3 +262,16 @@ test("verify: a repeated directive, a port and a path in a source are read as a 
   assert.equal(cspAllows(cspOf(`script-src ${o}/other.js`), "script-src", o), false);
   assert.equal(cspAllows(cspOf(`script-src ${o}/; connect-src ${o}/`), "connect-src", o), true); // a folder covers everything under it
 });
+
+test("verify: a source's path is matched exactly and case-sensitively, its host and scheme in any case", async () => {
+  const { cspAllows, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/v`), "connect-src", o), true); // the beacon's own path
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/V`), "connect-src", o), false); // paths are case-sensitive
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/vv`), "connect-src", o), false);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/v/`), "connect-src", o), false); // a folder /v/ doesn't cover the file /v
+  assert.equal(cspAllows(cspOf(`script-src ${o}/W.JS`), "script-src", o), false);
+  assert.equal(cspAllows(cspOf(`script-src 'self'; script-src-elem ${o}/W.js`), "script-src", o), false);
+  assert.equal(cspAllows(cspOf(`script-src HTTPS://Waggle-Collector.ADA.workers.dev/w.js`), "script-src", o), true); // scheme and host aren't
+  assert.equal(cspAllows(cspOf(`SCRIPT-SRC 'SELF'`), "script-src", o), false);
+});

@@ -224,15 +224,16 @@ export function cspAllows(policies, dir, origin) {
     const src = (dir === "script-src" && ds["script-src-elem"]) || ds[dir] || ds["default-src"]; // a <script src> is checked against script-src-elem first
     if (!src) return true;
     return src.some((t) => {
-      const v = t.toLowerCase();
+      const v = t.toLowerCase(); // keywords, schemes and hosts match in any case; a path doesn't
       if (v === "*" || v === "https:" || v === "'strict-dynamic'") return true;
-      const m = v.match(/^(?:(https?):\/\/)?(\*\.)?([a-z0-9.-]+)(?::(\d+|\*))?(\/.*)?$/);
+      const m = t.match(/^(?:(https?):\/\/)?(\*\.)?([a-z0-9.-]+)(?::(\d+|\*))?(\/.*)?$/i);
       if (!m || v.startsWith("'")) return false;
-      if (m[1] && m[1] !== "https") return false;
+      const host = m[3].toLowerCase();
+      if (m[1] && m[1].toLowerCase() !== "https") return false;
       if (m[4] && m[4] !== "*" && m[4] !== (u.port || "443")) return false; // a port in the source must be the collector's
       if (m[5] && !(m[5].endsWith("/") ? path.startsWith(m[5]) : m[5] === path)) return false; // a path must cover the file (a folder ends in /)
-      if (m[2]) return u.hostname.endsWith("." + m[3]);
-      return u.hostname === m[3];
+      if (m[2]) return u.hostname.endsWith("." + host);
+      return u.hostname === host;
     });
   });
 }
