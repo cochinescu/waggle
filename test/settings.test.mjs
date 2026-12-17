@@ -224,9 +224,36 @@ test("forgetOthers keeps an expiry on the KV list, like rememberMe", async () =>
   await rememberMe(env, "81.2.3.4", now); _resetMe(); await rememberMe(env, "90.1.1.1", now + 1000);
   await forgetOthers(env, "90.1.1.1", now + 2000);
   assert.equal(Object.keys(stored.nets).length, 1);
-  assert.deepEqual(puts.at(-1), { expiration: Math.ceil((now + 1000 + ME_TTL) / 1000) }); // was written with no expiry: kept until uninstall
+  assert.deepEqual(puts.at(-1), { expirationTtl: Math.ceil((1000 + ME_TTL - 2000) / 1000) }); // was written with no expiry: kept until uninstall
   _resetMe(); await forgetOthers(env, "77.7.7.7", now + 3000); // from a network that isn't on the list: nothing is kept
-  assert.deepEqual(stored.nets, {}); assert.deepEqual(puts.at(-1), { expiration: Math.ceil((now + 3000) / 1000) + 60 });
+  assert.deepEqual(stored.nets, {}); assert.deepEqual(puts.at(-1), { expirationTtl: 60 });
+});
+
+test("forgetOthers never sets an expiry under KV's 60 s minimum, however slow KV is", async () => {
+  const { ME_TTL, forgetOthers, meKey, _resetMe } = await import("../shared/me.js");
+  // KV's own rule (an absolute expiration under its clock + 60 s, or a TTL under 60, is a 400), on a KV
+  // whose reads take time: the list was written with a floor counted from before the reads.
+  for (const [lat, t0] of [[0, 1800000000000], [1000, 1800000000000], [1999, 1800000000001], [5000, 1800000000999]]) {
+    for (const kept of [null, 30e3, 90e3, ME_TTL]) {
+      _resetMe();
+      let clock = t0, stored = null, opts = null;
+      const h = kept && (await meKey({ ME_KEY: "k" }, "90.1.1.1"));
+      stored = h ? { nets: { [h]: t0 + kept } } : null;
+      const SETTINGS = {
+        get: async () => { clock += lat; return stored; },
+        put: async (k, v, o = {}) => {
+          if (o.expiration !== undefined && o.expiration < Math.floor(clock / 1000) + 60) throw new Error("400 Invalid expiration of " + o.expiration);
+          if (o.expirationTtl !== undefined && o.expirationTtl < 60) throw new Error("400 Invalid expiration_ttl of " + o.expirationTtl);
+          stored = JSON.parse(v); opts = o;
+        },
+      };
+      const label = `latency ${lat} ms, kept ${kept}`;
+      assert.equal(await forgetOthers({ ME_KEY: "k", SETTINGS }, "90.1.1.1", t0), true, label);
+      assert.ok(opts && (opts.expiration !== undefined || opts.expirationTtl !== undefined), label + ": an expiry is set");
+      const end = opts.expiration !== undefined ? opts.expiration * 1000 : clock + opts.expirationTtl * 1000;
+      if (kept) assert.ok(end >= t0 + kept, label + ": the list outlives its network");
+    }
+  }
 });
 
 test("salts: each day's salt has one value for its whole life, across a timezone change too", async () => {
