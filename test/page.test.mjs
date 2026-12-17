@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import { onAnswer } from "../scripts/page.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -55,4 +56,33 @@ test("the page server refuses other hosts, origins and bad answers", { timeout: 
     const text = await fetch(url + "answer", { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" });
     assert.equal(text.status, 415);
   } finally { p.kill(); }
+});
+
+// The page's own client code (the <script> in scripts/page.mjs), run against a stub document.
+function client() {
+  const src = readFileSync(join(ROOT, "scripts/page.mjs"), "utf8").split("\n");
+  const from = src.indexOf("<script>") + 1, to = src.findIndex((l, i) => i > from && l.startsWith('document.addEventListener("click"'));
+  const els = {};
+  const ctx = { document: { getElementById: (id) => (els[id] ||= { innerHTML: "", textContent: "" }), title: "" }, Intl };
+  vm.createContext(ctx);
+  vm.runInContext(src.slice(from, to).join("\n") + ";globalThis.apply = apply; globalThis.render = render; globalThis.askHTML = askHTML;", ctx);
+  return { ...ctx, els };
+}
+const STEPS = ["Sign in to Cloudflare", "Prepare storage", "Choose your sites", "Deploy Waggle", "Lock your console"];
+
+test("a stopped setup leaves no question to answer on the page", () => {
+  for (const [n, title, asked] of [
+    [3, "Choose your sites", [{ t: "ask", id: "q1", kind: "sites", options: ["solo.example"], q: "Which should Waggle count?" }]],
+    [5, "Lock your console", [{ t: "you", title: "in the browser", lines: ["Click Apply."] }, { t: "ask", id: "q2", kind: "enter", q: "Press Enter once you’ve clicked Apply", label: "I’ve clicked Apply" }]],
+  ]) {
+    const c = client();
+    for (const e of [{ t: "run", run: "r1", steps: STEPS }, { t: "step", n, title }, ...asked]) c.apply(e);
+    c.render();
+    assert.match(c.els.steps.innerHTML, /data-(go|ans)=/, title); // asked: the page offers the answer
+    c.apply({ t: "fail", text: "Setup was stopped (Ctrl+C). Run npm run setup again to pick up." });
+    c.render();
+    assert.equal(c.els.h1.textContent, "Setup stopped", title);
+    assert.doesNotMatch(c.els.steps.innerHTML, /data-(go|ans)=/, title); // nobody reads an answer now
+    assert.match(c.els.steps.innerHTML, /failcard/, title);
+  }
 });
