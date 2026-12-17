@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cspAllows, cspOf } from "./lib.mjs";
+import { cspBlock, cspOf } from "./lib.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 let state = {};
@@ -43,8 +43,11 @@ for (const s of sites) {
   // Content-Security-Policy, from the header and any <meta http-equiv>: the script needs script-src, its
   // beacon needs connect-src (a script that loads but can't send counts nothing).
   const csp = cspOf(r.headers.get("content-security-policy"), bare);
-  if (!cspAllows(csp, "script-src", origin)) { out[s] = "csp-script"; console.log(`✗ ${s}: its Content-Security-Policy blocks the script. Add ${origin} to script-src.`); continue; }
-  if (!cspAllows(csp, "connect-src", origin)) { out[s] = "csp-connect"; console.log(`✗ ${s}: its Content-Security-Policy blocks the beacon. Add ${origin} to connect-src.`); continue; }
+  // The fix names the directive a browser read, and says so when a port or path in it leaves the file out.
+  const fix = (b, file) => (b.near ? `Its ${b.dir} names ${origin} with a port or path that leaves out ${file}: list ${origin} there without one.` : `Add ${origin} to ${b.dir}.`);
+  const bs = cspBlock(csp, "script-src", origin), bc = !bs && cspBlock(csp, "connect-src", origin);
+  if (bs) { out[s] = "csp-script"; console.log(`✗ ${s}: its Content-Security-Policy blocks the script. ${fix(bs, "/w.js")}`); continue; }
+  if (bc) { out[s] = "csp-connect"; console.log(`✗ ${s}: its Content-Security-Policy blocks the beacon. ${fix(bc, "/v")}`); continue; }
   // The collector's own answer for a beacon from this site (checked like a page view, nothing stored).
   const host = new URL(r.url || url).hostname;
   const p = await fetch(`${origin}/v`, { method: "POST", headers: { origin: new URL(r.url || url).origin, "user-agent": UA, "content-type": "text/plain" }, body: JSON.stringify({ probe: 1, h: host, p: "/", n: "navigate" }) }).catch(() => null);

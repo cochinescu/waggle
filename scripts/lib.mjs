@@ -225,28 +225,33 @@ const pathCovers = (a, b) => {
 // Every policy must allow `origin` for `dir` (falling back to default-src). Host sources: *, https:,
 // the exact origin or host, *.domain and https://* wildcards. Nonces and hashes can't vouch for an external URL
 // by themselves, so 'strict-dynamic' policies are treated as allowing it (the snippet is static).
-export function cspAllows(policies, dir, origin) {
+// → null when the collector gets in, else what blocks it: the directive a browser read (script-src-elem,
+// script-src, connect-src or default-src) and `near`: it names the collector, but a port or path leaves the file out.
+export function cspBlock(policies, dir, origin) {
   const u = new URL(origin), path = dir === "script-src" ? "/w.js" : "/v"; // what a page loads from the collector under this directive
-  return (policies || []).every((p) => {
+  for (const p of policies || []) {
     // .reverse(): when a directive is written twice, browsers keep the first and ignore the rest
     const ds = Object.fromEntries(p.split(";").map((x) => x.trim().split(/\s+/)).filter((x) => x[0]).map(([k, ...v]) => [k.toLowerCase(), v]).reverse());
-    const src = (dir === "script-src" && ds["script-src-elem"]) || ds[dir] || ds["default-src"]; // a <script src> is checked against script-src-elem first
-    if (!src) return true;
-    return src.some((t) => {
+    const name = [dir === "script-src" && "script-src-elem", dir, "default-src"].find((k) => k && ds[k]); // a <script src> is checked against script-src-elem first
+    if (!name) continue;
+    let near = false;
+    const ok = ds[name].some((t) => {
       const v = t.toLowerCase(); // keywords, schemes and hosts match in any case; a path doesn't
       if (v === "*" || v === "https:" || v === "'strict-dynamic'") return true;
       const m = t.match(/^(?:(https?):\/\/)?(\*|(\*\.)?([a-z0-9.-]+))(?::(\d+|\*))?(\/.*)?$/i); // host: *, *.domain or a name
       if (!m || v.startsWith("'")) return false;
       if (m[1] && m[1].toLowerCase() !== "https") return false;
-      if (m[5] && m[5] !== "*" && +m[5] !== +(u.port || 443)) return false; // a port in the source must be the collector's
-      if (m[6] && !pathCovers(m[6], path)) return false;
-      if (m[2] === "*") return true;
-      const host = m[4].toLowerCase();
-      if (m[3]) return u.hostname.endsWith("." + host);
-      return u.hostname === host;
+      const host = m[2] === "*" || (m[3] ? u.hostname.endsWith("." + m[4].toLowerCase()) : u.hostname === m[4].toLowerCase());
+      if (!host) return false;
+      // a port in the source must be the collector's, a path must cover the file
+      if ((m[5] && m[5] !== "*" && +m[5] !== +(u.port || 443)) || (m[6] && !pathCovers(m[6], path))) { near = true; return false; }
+      return true;
     });
-  });
+    if (!ok) return { dir: name, near };
+  }
+  return null;
 }
+export const cspAllows = (policies, dir, origin) => !cspBlock(policies, dir, origin);
 
 // The official Waggle remote: https or ssh, .git optional. Provenance is checked against this only.
 export const officialRemote = (u) => /^(https:\/\/github\.com\/|git@github\.com:)marele\/waggle(\.git)?\/?$/.test(String(u || "").trim());

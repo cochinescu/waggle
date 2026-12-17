@@ -297,3 +297,19 @@ test("verify: a bare * host after a scheme matches any host", async () => {
   assert.equal(cspAllows(cspOf("connect-src http://*"), "connect-src", o), false);
   assert.equal(cspAllows(cspOf("connect-src https://*.*"), "connect-src", o), false); // not a source
 });
+
+test("verify: a blocked line names the directive a browser read, and a port or path that leaves the file out", async () => {
+  const { cspBlock, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(typeof cspBlock, "function");
+  assert.equal(cspBlock(cspOf(`script-src ${o}`), "script-src", o), null);
+  assert.deepEqual(cspBlock(cspOf(`script-src ${o}; script-src-elem 'self'`), "script-src", o), { dir: "script-src-elem", near: false }); // was told to add it to script-src, where it already is
+  assert.deepEqual(cspBlock(cspOf(`script-src 'self'`), "script-src", o), { dir: "script-src", near: false });
+  assert.deepEqual(cspBlock(cspOf(`default-src 'self'`), "connect-src", o), { dir: "default-src", near: false });
+  assert.deepEqual(cspBlock(cspOf(`connect-src ${o}/w.js`), "connect-src", o), { dir: "connect-src", near: true });
+  assert.deepEqual(cspBlock(cspOf(`connect-src ${o}:8443`), "connect-src", o), { dir: "connect-src", near: true });
+  assert.deepEqual(cspBlock(cspOf(`connect-src http://waggle-collector.ada.workers.dev`), "connect-src", o), { dir: "connect-src", near: false });
+  assert.deepEqual(cspBlock([`connect-src *`, `connect-src 'self'`], "connect-src", o), { dir: "connect-src", near: false }); // the second policy blocks it
+  const v = readFileSync(new URL("../scripts/verify.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(v, /Add \$\{origin\} to (script|connect)-src\./); // verify prints the directive cspBlock found
+});
