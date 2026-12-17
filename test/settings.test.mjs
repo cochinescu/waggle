@@ -283,7 +283,22 @@ test("salts: each day's salt has one value for its whole life, across a timezone
   assert.match(before, /^[0-9a-f]{64}$/); assert.equal(await SALT.get("salt:2026-12-04"), before); // was a new value from 01:07: one visitor, two people
   await hourly("2026-12-09T00:00:00Z", "America/Los_Angeles");
   for (const [k, set] of values) assert.equal(set.size, 1, k);
-  assert.equal(ends.get("salt:2026-12-04") > Date.parse("2026-12-05T08:00:00Z") && ends.get("salt:2026-12-04") <= Date.parse("2026-12-05T10:07:00Z"), true); // an hour or two after that day ended there
+  assert.equal(ends.get("salt:2026-12-04"), Date.parse("2026-12-05T09:07:00Z")); // an hour or two after that day ended there (08:00)
+});
+
+test("salts: keeping today's salt never stops the cron making today's and tomorrow's", async () => {
+  const { ensureSalts } = await import("../shared/salt.js");
+  const t = Date.parse("2026-12-04T21:07:00Z"), tz = "America/Los_Angeles"; // the 4th there, until 08:00 UTC
+  // KV's list fails: the salts are still made
+  let m = new Map(), puts = [];
+  const kv = (list) => ({ get: async (k) => m.get(k) ?? null, put: async (k, v, o) => { puts.push([k, o]); m.set(k, v); }, list });
+  assert.deepEqual(await ensureSalts({ SALT: kv(async () => { throw new Error("down"); }) }, tz, t), ["salt:2026-12-04", "salt:2026-12-05"]);
+  // today's key is listed with an end mid-day, then gone before it is read: nothing is written back for it,
+  // and the cron makes it as any missing salt
+  m = new Map([["salt:2026-12-05", "b".repeat(64)]]); puts = [];
+  const listed = async () => ({ keys: [{ name: "salt:2026-12-04", expiration: Date.parse("2026-12-05T01:07:00Z") / 1000 }] });
+  assert.deepEqual(await ensureSalts({ SALT: kv(listed) }, tz, t), ["salt:2026-12-04"]);
+  assert.deepEqual(puts, [["salt:2026-12-04", { expirationTtl: 49 * 3600 }]]);
 });
 
 test("salts: an isolate reads its cached salt again after an hour", async () => {
