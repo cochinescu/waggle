@@ -47,3 +47,47 @@ test("after a light read, Home still waits only for the site that never counted"
   assert.deepEqual(w.sites.filter(neverSeen).map((s) => s.site), []);
   assert.equal(w.sites.find((s) => s.site === "new.com").last, "2026-12-17T00:02:00.000Z");
 });
+
+// Visits · Today's live check, run as the page runs it, against a feed that answers like the visits query:
+// rows since `since` and up to `until`, newest first, `off` rows skipped, 50 a page.
+async function livePollOver(onScreen, truth, { fail = false } = {}) {
+  const i = src.indexOf("  async function livePoll()"), j = src.indexOf("  async function loadMore()");
+  const T = (m, s) => `2026-12-17T${m}:${s}.000Z`;
+  const L = { range: { kind: "day", to: "2026-12-17" }, visits: { rows: onScreen.slice(), until: T("12:01", "00") } };
+  const reads = [];
+  const api = async (u) => {
+    const p = JSON.parse(u.slice("/api/view".length)); reads.push(p);
+    if (fail && reads.length > 1) return { ok: false };
+    const rows = truth.filter((x) => x[0] >= p.since && (!p.until || x[0] <= p.until)).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(+p.off || 0).slice(0, 50);
+    return { ok: true, json: async () => ({ visits: { rows, until: p.until || T("12:01", "00") } }) };
+  };
+  const ctx = { q: {}, last: L, lastHere: "here", dk: () => "here", document: { hidden: false }, reserve: async () => true, isDemo: () => false, api,
+    qs: (a, b) => JSON.stringify(b), liveNext: () => {}, render: () => {}, sizes: () => {}, pingMap: () => {}, NEWROWS: new Set(), liveAC: null, AbortController, setTimeout, clearTimeout };
+  runInNewContext(line("const rowKey = ") + "\n" + src.slice(i, j) + "\nthis.livePoll = livePoll;", ctx);
+  await ctx.livePoll();
+  return { V: L.visits, reads };
+}
+
+test("the live check marks a gap only when visits may really be missing", async () => {
+  const T = (m, s) => `2026-12-17T${m}:${s}.000Z`;
+  const row = (t, n) => [t, "a.com", "/p" + n, "", "DE", "desktop", "Safari", 1, "", "navigate"];
+  const key = (x) => x.join("|");
+  const newer = (n) => Array.from({ length: n }, (_, k) => row(T("12:00", String(59 - k).padStart(2, "0")), 10 + k));
+  // 49 new rows, then 11:59:30 already on screen; a late 11:59:10 landed under it
+  const shown = [row(T("11:59", "30"), 0), row(T("11:59", "00"), 1)], late = row(T("11:59", "10"), 99);
+  let r = await livePollOver(shown, [...newer(49), shown[0], late, shown[1]]);
+  assert.ok(r.V.rows.some((x) => key(x) === key(late)), "the late row is on screen"); // was cut, with no gap marker
+  assert.equal(r.V.gapAfter, undefined);
+  // 50 rows read, the oldest 10 already on screen, nothing under them: no gap, as the PR wants
+  const ten = Array.from({ length: 10 }, (_, k) => row(T("11:59", String(50 - k * 2).padStart(2, "0")), 60 + k));
+  r = await livePollOver(ten, [...newer(40), ...ten]);
+  assert.equal(r.V.gapAfter, undefined);
+  assert.equal(r.V.rows.length, 50);
+  // the oldest row read is new: rows under it were not read, so the gap shows there
+  const all = newer(52);
+  r = await livePollOver([], all);
+  assert.equal(r.V.gapAfter, key(all[49]));
+  // the page under the oldest row can't be read: the gap shows, as before
+  r = await livePollOver(shown, [...newer(49), shown[0], late, shown[1]], { fail: true });
+  assert.equal(r.V.gapAfter, key(shown[0]));
+});

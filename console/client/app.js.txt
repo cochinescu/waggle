@@ -877,17 +877,32 @@
     try { j = await api("/api/view" + qs({ ...q, v: "visits", r: L.range.kind, to: L.range.to }, { page: 1, since }), { signal: ac.signal }).then((x) => (x.ok ? x.json() : null)); } catch {}
     clearTimeout(stop); liveAC = null;
     if (dk(q) !== here || last !== L || document.hidden) return;
-    const got = j && j.visits && j.visits.rows;
-    const rush = !!got && got.length >= 50; // more landed than one check reads: keep what's here, mark the gap
+    let got = j && j.visits && j.visits.rows;
+    let rush = !!got && got.length >= 50; // more landed than one check reads: keep what's here, mark the gap
     if (got) {
       V.seenAt = Date.parse(j.visits.until);
       if (j.visits.sampled) V.sampled = true; // once a sample, the feed says so
-      const have = new Map(); for (const x of V.rows) if (x[0] >= since) have.set(rowKey(x), (have.get(rowKey(x)) || 0) + 1);
-      const fresh = []; for (const x of got) { const k = rowKey(x), n = have.get(k) || 0; if (n) have.set(k, n - 1); else fresh.push(x); }
+      const newOf = (rs) => { const have = new Map(); for (const x of V.rows) if (x[0] >= since) have.set(rowKey(x), (have.get(rowKey(x)) || 0) + 1); const out = []; for (const x of rs) { const k = rowKey(x), n = have.get(k) || 0; if (n) have.set(k, n - 1); else out.push(x); } return out; };
+      let fresh = newOf(got);
+      // The oldest row read is already here, but a row that landed late can sit under it: one more page under it
+      // (keyset, as loadMore) says whether the check joins up. If it can't be read, the gap shows as before.
+      const o = got[got.length - 1];
+      if (rush && !fresh.includes(o)) {
+        const ok = await reserve(isDemo(q) ? 0 : 1);
+        if (dk(q) !== here || last !== L || document.hidden) return;
+        let more = null;
+        if (ok) {
+          liveAC = new AbortController(); const ac2 = liveAC, stop2 = setTimeout(() => ac2.abort(), 15e3);
+          try { more = await api("/api/view" + qs({ ...q, v: "visits", r: L.range.kind, to: L.range.to }, { page: 1, since, until: o[0], off: got.filter((x) => x[0] === o[0]).length }), { signal: ac2.signal }).then((x) => (x.ok ? x.json() : null)); } catch {}
+          clearTimeout(stop2); liveAC = null;
+          if (dk(q) !== here || last !== L || document.hidden) return;
+        }
+        if (more && more.visits && more.visits.rows) { got = got.concat(more.visits.rows); rush = more.visits.rows.length >= 50; fresh = newOf(got); if (more.visits.sampled) V.sampled = true; }
+      }
       if (fresh.length) {
         V.rows = fresh.concat(V.rows).sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0));
         NEWROWS = new Set(fresh.map(rowKey));
-        if (rush && fresh.includes(got[got.length - 1])) V.gapAfter = rowKey(got[got.length - 1]); // a gap only when even the oldest row read is new: one already on screen joins up with what was there
+        if (rush) V.gapAfter = rowKey(got[got.length - 1]);
         // New on screen = new to the totals too; the full read every 10 minutes squares any difference.
         if (V.by) for (const x of fresh) { const e = V.by.find((b) => b[0] === x[1] && b[1] === x[4]); if (e) { e[2] += x[7]; e[3] += 1; } else V.by.push([x[1], x[4], x[7], 1]); }
         render(L); sizes(); NEWROWS = new Set();
