@@ -213,6 +213,15 @@ export function cspOf(header, html) {
   }
   return list;
 }
+// CSP3 path matching: a source path ending in / is a folder that covers everything under it, any other
+// names one file; segment by segment, each compared after percent-decoding.
+const pathCovers = (a, b) => {
+  const dec = (x) => { try { return decodeURIComponent(x); } catch { return x; } };
+  const A = a.split("/"), B = b.split("/"), folder = a.endsWith("/");
+  if (A.length > B.length || (!folder && A.length !== B.length)) return false;
+  if (folder) A.pop();
+  return A.every((x, i) => dec(x) === dec(B[i]));
+};
 // Every policy must allow `origin` for `dir` (falling back to default-src). Host sources: *, https:,
 // the exact origin or host, *.domain wildcards. Nonces and hashes can't vouch for an external URL
 // by themselves, so 'strict-dynamic' policies are treated as allowing it (the snippet is static).
@@ -230,8 +239,8 @@ export function cspAllows(policies, dir, origin) {
       if (!m || v.startsWith("'")) return false;
       const host = m[3].toLowerCase();
       if (m[1] && m[1].toLowerCase() !== "https") return false;
-      if (m[4] && m[4] !== "*" && m[4] !== (u.port || "443")) return false; // a port in the source must be the collector's
-      if (m[5] && !(m[5].endsWith("/") ? path.startsWith(m[5]) : m[5] === path)) return false; // a path must cover the file (a folder ends in /)
+      if (m[4] && m[4] !== "*" && +m[4] !== +(u.port || 443)) return false; // a port in the source must be the collector's
+      if (m[5] && !pathCovers(m[5], path)) return false;
       if (m[2]) return u.hostname.endsWith("." + host);
       return u.hostname === host;
     });

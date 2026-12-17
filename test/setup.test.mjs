@@ -275,3 +275,15 @@ test("verify: a source's path is matched exactly and case-sensitively, its host 
   assert.equal(cspAllows(cspOf(`script-src HTTPS://Waggle-Collector.ADA.workers.dev/w.js`), "script-src", o), true); // scheme and host aren't
   assert.equal(cspAllows(cspOf(`SCRIPT-SRC 'SELF'`), "script-src", o), false);
 });
+
+test("verify: a source's path is compared per segment after percent-decoding, its port as a number", async () => {
+  const { cspAllows, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(cspAllows(cspOf(`script-src ${o}/%77.js`), "script-src", o), true);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/%76`), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/%56`), "connect-src", o), false); // %56 is V
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/%zz`), "connect-src", o), false); // a broken escape stays as written
+  assert.equal(cspAllows(cspOf(`connect-src ${o}:0443/v`), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}:4430`), "connect-src", o), false);
+  assert.equal(cspAllows(cspOf(`script-src ${o}/%2F; connect-src ${o}/`), "script-src", o), false); // an encoded slash is a character, not a folder
+});
