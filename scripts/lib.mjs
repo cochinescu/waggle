@@ -254,4 +254,8 @@ export function cspBlock(policies, dir, origin) {
 export const cspAllows = (policies, dir, origin) => !cspBlock(policies, dir, origin);
 
 // The official Waggle remote: https or ssh, .git optional. Provenance is checked against this only.
-export const officialRemote = (u) => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)marele\/waggle(\.git)?\/?$/i.test(String(u || "").trim()); // GitHub names ignore case
+// GitHub ignores case in the host and the name, so those match in any case; the scheme and the ssh user don't.
+export function officialRemote(u) {
+  const m = String(u || "").trim().match(/^(?:https:\/\/([^/@:\s]+)\/|git@([^/@:\s]+):|ssh:\/\/git@([^/@:\s]+)\/)([^/\s]+\/[^/\s]+?)(\.git)?\/?$/);
+  return !!m && (m[1] || m[2] || m[3]).toLowerCase() === "github.com" && m[4].toLowerCase() === "marele/waggle";
+}
