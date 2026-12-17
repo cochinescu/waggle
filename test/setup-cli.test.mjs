@@ -322,3 +322,19 @@ test("a collector adopted after this release's own install stopped before its de
   assert.equal(f.scene().collectorDev, false, r.stdout);
   assert.doesNotMatch(r.stdout, /WAGGLE_DONE/);
 });
+
+test("a collector with no address stops setup with the reason before it is deployed", (t) => {
+  const f = fixture(t);
+  f.scene({ fail: { "waggle-collector": { text: "network error" } } });
+  f.run(ARGS);
+  f.scene({ workers: [{ id: "waggle-collector", tag: "owner-tag" }], collectorDev: false });
+  f.run(ARGS);
+  const before = readFileSync(f.calls, "utf8");
+  const r = f.run([...ARGS, "--adopt"]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /WAGGLE_FAIL Waggle can’t tell the collector’s address/);
+  assert.doesNotMatch(r.stdout, /route of your own/);
+  const after = readFileSync(f.calls, "utf8").slice(before.length).trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(after.filter(([, cmd]) => cmd === "deploy"), []);
+  assert.equal(existsSync(join(f.root, "console/wrangler.jsonc")), false);
+});

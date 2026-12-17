@@ -620,8 +620,12 @@ async function deploy(stored) {
   const halfMade = !state.collectorRoute && !route.workersDev && !route.hosts.length && (state.collectorHalfMade
     ? sameWorker(state.collectorHalfMade, await workerNow("waggle-collector")) : startedBefore());
   if (halfMade) route = { workersDev: true, hosts: [] }; // an adopted collector keeps the owner’s settings
-  if (!route.workersDev && !route.hosts.length) flagWarn("The collector’s workers.dev address is off and it has no Custom Domain; setup keeps it that way, so check your sites reach it through a route of your own.");
-  else if (!route.workersDev || route.hosts.length) note(`keeping the collector’s address: ${route.hosts.join(", ") || "workers.dev"}${route.workersDev ? "" : " (workers.dev off)"}`);
+  const NO_ADDRESS = "Waggle can’t tell the collector’s address: its workers.dev address is off and it has no Custom Domain. Add a Custom Domain to waggle-collector (Workers & Pages → waggle-collector → Settings → Domains & Routes) or switch its workers.dev route on, then run this again.";
+  if (!route.workersDev && !route.hosts.length) {
+    // Without an address the console would be deployed pointing at “undefined”: stop before deploying anything.
+    if (!state.collector) die(NO_ADDRESS);
+    flagWarn("The collector’s workers.dev address is off and it has no Custom Domain; setup keeps it that way, so check your sites reach it through a route of your own.");
+  } else if (!route.workersDev || route.hosts.length) note(`keeping the collector’s address: ${route.hosts.join(", ") || "workers.dev"}${route.workersDev ? "" : " (workers.dev off)"}`);
   writeFileSync(join(ROOT, "collector/wrangler.jsonc"), renderCollector(readFileSync(join(ROOT, "collector/wrangler.template.jsonc"), "utf8"), { __SALT_KV_ID__: state.saltKv, __SETTINGS_KV_ID__: state.settingsKv, __ACCOUNT_ID__: state.accountId }, route));
   let r = await deployWorker("collector", "Collector", collectorStopped);
   await ownWorker("waggle-collector"); // before anything else can fail
@@ -631,9 +635,8 @@ async function deploy(stored) {
   state.collector = collectorUrl({ ...route, devUrl: state.collectorDev }) || state.collector;
   save();
   await checkRoute(route);
-  done(`collector: ${state.collector || "deployed, through your own route (no workers.dev, no Custom Domain)"}`);
-  // Without an address the console would be deployed pointing at “undefined” and the check below would blame the network.
-  if (!state.collector) die("Waggle can’t tell the collector’s address: its workers.dev address is off and it has no Custom Domain. Add a Custom Domain to waggle-collector (Workers & Pages → waggle-collector → Settings → Domains & Routes) or switch its workers.dev route on, then run this again.");
+  if (!state.collector) die(NO_ADDRESS); // wrangler printed no workers.dev address
+  done(`collector: ${state.collector}`);
 
   note("the console (private)…");
   render(join(ROOT, "console/wrangler.template.jsonc"), join(ROOT, "console/wrangler.jsonc"), {
