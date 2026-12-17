@@ -330,7 +330,8 @@ test("salts: an isolate reads its cached salt again after an hour", async () => 
   assert.equal(await who(59), h1); assert.equal(reads, 1); // one KV read an hour, not one per view
   v = "b".repeat(64); // the day's salt was gone and made again: a warm isolate kept hashing with the old one for as long as it lived
   const h2 = await who(61);
-  assert.match(h2, /^[0-9a-f]{24}$/); assert.notEqual(h2, h1); assert.equal(reads, 2);
+  const hashOf = async (salt) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}|1.2.3.4|ua|a.com`))).slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  assert.equal(h2, await hashOf(v)); assert.notEqual(h2, h1); assert.equal(reads, 2); // the hash of the salt KV has now
   down = true;
   assert.equal(await who(125), h2); assert.equal(await who(125.5), h2); assert.equal(reads, 3); // KV down: the value it has, one read a minute
   assert.equal(await who(126.5), h2); assert.equal(reads, 4); // …and read again a minute later, not an hour
