@@ -194,6 +194,9 @@ export function funnelCatalog(data, step) {
 
 // Counts that rise along a path come from dated (cohort) steps, not from people who went on: “200% made it”.
 const rising = (c) => c.some((x, i) => i > 0 && x > c[i - 1]);
+// An offer must read as at most 100% everywhere the funnel view shows it: no rising counts, and the first dated
+// step no larger than the matured cohort it is divided by (allBridge, funnel-views rateOf).
+const honest = (st) => !!st && !rising(st.counts) && !(st.bridge < st.counts.length - 1 && st.counts[st.bridge + 1] > st.allBridge);
 
 export function funnelSuggestions(data) {
   const list = funnelCatalog(data), pages = list.filter((s) => s.kind === "page").slice(0, 4), events = list.filter((s) => s.kind === "event").slice(0, 6);
@@ -210,15 +213,15 @@ export function funnelSuggestions(data) {
   const [a, b] = events;
   if (b && !shells.some((s) => [a, b].includes(s[0]) && [a, b].includes(s[1]))) {
     const n = (steps) => funnelStats(data, shell(steps)).counts[1];
-    const inDays = new Set(data.days); // dated in this period, by the same rule as funnelCatalog
-    const linked = ![a, b].some((s) => data.tail.some((r) => r.event === s.key && inDays.has(r.day)));
+    // dated by funnelStats' own rule (any tail row, any day), so the two orders are scored alike
+    const linked = ![a, b].some((s) => data.tail.some((r) => r.event === s.key));
     shells.push(linked && n([b, a]) > n([a, b]) ? [b, a] : [a, b]);
   }
   return shells.slice(0, 12).map((steps, i) => {
     const f = shell(steps);
     const stats = funnelStats(data, f);
-    return { ...f, counts: stats.counts, score: i === 0 && signup && paid ? Infinity : stats.counts[1] };
-  }).filter((f) => f.score > 0 && !rising(f.counts)).sort((a, b) => b.score - a.score).slice(0, 3);
+    return { ...f, counts: stats.counts, ok: honest(stats), score: i === 0 && signup && paid ? Infinity : stats.counts[1] };
+  }).filter((f) => f.score > 0 && f.ok).map(({ ok, ...f }) => f).sort((a, b) => b.score - a.score).slice(0, 3);
 }
 
 // What the empty Funnels screen offers for one site:
@@ -231,11 +234,12 @@ export function funnelStart(data, max = 3) {
   const events = list.filter((s) => s.kind === "event").slice(0, 6), pages = list.filter((s) => s.kind === "page").slice(0, 6);
   const kind = events.length ? "events" : "pages";
   const dated = (steps) => steps.some((s) => data.tail.some((r) => r.event === s.key && r.age > 0));
-  const counts = (steps) => funnelStats(data, { steps, count: "people", within: dated(steps) ? 7 : 0 })?.counts || [];
+  const stats = (steps) => funnelStats(data, { steps, count: "people", within: dated(steps) ? 7 : 0 });
+  const counts = (steps) => stats(steps)?.counts || [];
   let best = null;
   const offer = (steps) => {
-    const c = counts(steps), n = c[c.length - 1] || 0;
-    if (n > 0 && !rising(c) && (!best || n > best.counts[best.counts.length - 1])) best = { steps, counts: c };
+    const st = stats(steps), c = st?.counts || [], n = c[c.length - 1] || 0;
+    if (n > 0 && honest(st) && (!best || n > best.counts[best.counts.length - 1])) best = { steps, counts: c };
   };
   if (kind === "events") { const top = funnelSuggestions(data)[0]; if (top) best = { steps: top.steps, counts: counts(top.steps) }; }
   else for (const a of pages) for (const b of pages) if (a !== b) offer([a, b]);
@@ -248,5 +252,6 @@ export function funnelStart(data, max = 3) {
     for (const s of pool) if (!base.steps.some((x) => x.kind === s.kind && x.key === s.key)) offer([...base.steps, s]);
     if (!best || best.counts[best.counts.length - 1] < floor) { best = base; break; }
   }
-  return { kind, steps: best.steps.map(({ kind, key }) => ({ kind, key, name: key })), counts: best.counts, count: "people", within: dated(best.steps) ? 7 : 0 };
+  // converted = the rate the funnel will show once used (cohort-adjusted past a dated step), so the preview agrees
+  return { kind, steps: best.steps.map(({ kind, key }) => ({ kind, key, name: key })), counts: best.counts, converted: stats(best.steps)?.converted ?? null, count: "people", within: dated(best.steps) ? 7 : 0 };
 }

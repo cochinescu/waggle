@@ -364,11 +364,23 @@ test("no suggested or started funnel shows more people at a later step", () => {
   if (start) assert.ok(start.counts.every((c, i) => i === 0 || c <= start.counts[i - 1]), String(start.counts));
 });
 
-test("a dated row from the comparison period doesn't stop a linked pair being ordered", () => {
+test("a pair with a dated row on any day keeps its plain order, as funnelStats scores it", () => {
   const d = "2026-12-02", at = (off, person, key) => ({ t: Date.parse(d) + off, d, person, path: "/x", event: key, visit: "", country: "GB", device: "desktop" });
-  const rows = ["a", "b", "c"].flatMap((p) => [at(1, p, "signup"), at(2, p, "checkout")]);
-  const offered = funnelSuggestions(funnelRows(rows, [{ d: "2026-11-30", event: "signup", age: 0, n: 1 }], x, "2026-12-10"));
-  assert.deepEqual(offered.map((s) => [s.name, s.counts]), [["signup → checkout", [3, 3]]]);
+  const rows = [...["a", "b", "c"].flatMap((p) => [at(1, p, "signup"), at(2, p, "checkout")]), at(1, "d", "checkout"), at(2, "d", "signup"), at(1, "e", "signup")];
+  const offered = funnelSuggestions(funnelRows(rows, [{ d: "2026-11-30", event: "checkout", age: 0, n: 1 }], x, "2026-12-10"));
+  assert.ok(!offered.some((s) => s.name === "checkout → signup"), JSON.stringify(offered.map((s) => [s.name, s.counts]))); // was checkout → signup [4, 1]
+});
+
+test("a started path never divides a dated step by more than its matured cohort, and previews the rate it will show", () => {
+  const at = (d, off, person, key) => ({ t: Date.parse(d) + off, d, person, path: "/x", event: key, visit: "", country: "GB", device: "desktop" });
+  const d = "2026-12-02", up = { d, event: "upgrade", age: 1, n: 1 };
+  // one checkout in a matured cohort, two dated upgrades: was trial → checkout → upgrade [2, 2, 2], “200% made it”
+  const two = funnelStart(funnelRows([at(d, 1, "a", "trial"), at(d, 2, "a", "checkout"), at("2026-12-05", 1, "b", "trial"), at("2026-12-05", 2, "b", "checkout")], [up, up], x, "2026-12-10"));
+  assert.ok(!two.steps.some((s) => s.key === "upgrade"), JSON.stringify(two));
+  // the preview rate is the funnel's own cohort-adjusted rate: was 50% here, 25% once opened
+  const data = funnelRows([at(d, 1, "a", "trial"), at(d, 2, "a", "checkout"), at(d, 1, "b", "trial"), at(d, 1, "c", "checkout")], [up], x, "2026-12-10");
+  const start = funnelStart(data);
+  assert.equal(start.converted, funnelStats(data, start).converted);
 });
 
 test("an event sent both per person and dated in the period keeps its plain order", () => {
