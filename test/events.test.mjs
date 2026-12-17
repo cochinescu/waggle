@@ -340,3 +340,19 @@ test("an event-to-event suggestion follows the order people did the two events i
   const rows = [...["a", "b", "c"].flatMap((p) => [at(1, p, "trial"), at(2, p, "payment")]), at(1, "d", "payment"), at(2, "d", "trial"), at(1, "e", "payment"), at(1, "f", "payment")];
   assert.deepEqual(offered(rows), [["trial → payment", [4, 3]]]);
 });
+
+test("suggestions score every pair: a third event does not push out the busiest path", () => {
+  const d = "2026-12-05", rows = []; let t = Date.parse(d + "T08:00:00Z");
+  const add = (person, o) => rows.push({ t: (t += 1000), d, person, path: "", event: "", visit: "", country: "GB", device: "desktop", ...o });
+  for (let i = 0; i < 40; i++) {
+    const p = "p" + i; add(p, { path: "/", visit: "1" });
+    if (i < 30) add(p, { path: "/pricing" });
+    if (i < 12) add(p, { path: "/docs" });
+    if (i < 8) add(p, { path: "/blog" });
+    if (i < 4) for (let k = 0; k < 9; k++) add(p, { path: "/docs", event: "scroll_depth" });
+    if (i < 3) for (let k = 0; k < 8; k++) add(p, { path: "/docs", event: "copy_code" });
+    if (i >= 20 && i < 30) add(p, { path: "/pricing", event: "signup" });
+  }
+  const offered = funnelSuggestions(funnelRows(rows, [], x, "2026-12-10")).map((s) => [s.name, s.counts]);
+  assert.deepEqual(offered[0], ["/ → /pricing", [40, 30]]); // 3 events × 4 pages filled the 12 places: this pair was never scored
+});
