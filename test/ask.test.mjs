@@ -345,3 +345,9 @@ test("a site's name inside another hostname is not the site", async () => {
   const out = await askLookup(env, "visits from example.org this month", cfg({ sites: ["example.com"] }), new Date("2026-12-02T12:00:00Z"));
   assert.match(out, /^LOOKUP \(filter: source example\.org;/); // was “site example.com”, the source lost
 });
+
+test("every name of a matched site is taken out, so none of them is read as a source", () => {
+  const AB = ["alpha.com", "bravo.com"], seen = ["alpha.com", "reddit.com"];
+  assert.deepEqual(askScope("How is alpha.com (Alpha) doing?", AB, seen), { sites: ["alpha.com"], paths: [], refs: [] }); // was refs [alpha.com]
+  assert.deepEqual(askScope("How is the blog, blog.example.com, doing?", SITES, ["blog.example.com"]), { sites: ["blog.example.com"], paths: [], refs: [] });
+});

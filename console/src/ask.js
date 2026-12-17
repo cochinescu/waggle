@@ -84,10 +84,9 @@ export function siteScope(q, sites) {
   let qc = String(q).toLowerCase().replace(new RegExp(PATH_AT + "\\/[a-z0-9/_.-]*", "g"), " ") // a page path (/docs) is never a site name
     .replace(/(?<![a-z0-9.-])www\./g, "");
   const out = [];
-  for (const [tok, site] of siteTokens(sites)) {
-    if (out.includes(site)) continue;
+  for (const [tok, site] of siteTokens(sites)) { // every name of a matched site is cut, not only the first found
     const cut = qc.replace(new RegExp("(?<![a-z0-9]|[a-z0-9]\\.)" + tok.split("").join("[^a-z0-9]*") + "(?![a-z0-9]|\\.[a-z0-9])", "g"), " ");
-    if (cut !== qc) { out.push(site); qc = cut; }
+    if (cut !== qc) { if (!out.includes(site)) out.push(site); qc = cut; }
   }
   return [out, qc];
 }
