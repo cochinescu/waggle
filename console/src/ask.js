@@ -115,7 +115,10 @@ export function askDay(q, tz, now = new Date()) {
 // What one question names: its sites, pages and sources (sources from the referrers seen).
 // A pasted address (https://example.com/pricing) is read without its scheme, so the host is a site and
 // the rest a path; with it, “//example.com/pricing” was taken whole as a page of the site on screen.
-export function askScope(text, all, seen) { const t = String(text).replace(/\bhttps?:\/\//gi, ""); return { sites: matchSites(t, all), paths: askPaths(t), refs: seen ? askRefs(t, seen) : [] }; }
+// Only a standalone address counts (not /proxy/https://…), and one for a site that isn't ours is dropped
+// whole, so its path never becomes a page of the site on screen.
+const pasted = (text, all) => String(text).replace(/(^|\s)https?:\/\/([^\s/?#]+)(\S*)/gi, (m, gap, host, rest) => gap + (matchSites(host, all).length ? host + rest : ""));
+export function askScope(text, all, seen) { const t = pasted(text, all); return { sites: matchSites(t, all), paths: askPaths(t), refs: seen ? askRefs(t, seen) : [] }; }
 const scoped = (x) => !!(x.sites.length || x.paths.length || x.refs.length);
 // o.site = the site page the question was asked on (scopes the lookup when the question names no site);
 // o.prevs = earlier questions, newest first. A question that names a site, page or source uses only its

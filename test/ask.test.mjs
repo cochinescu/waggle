@@ -252,6 +252,8 @@ test("Ask names each value of a multi-value Visits filter on its own", async () 
 test("a pasted address names its site and its page", async () => {
   assert.deepEqual(askScope("how is https://blog.example.com/pricing doing", SITES), { sites: ["blog.example.com"], paths: ["/pricing"], refs: [] });
   assert.deepEqual(askScope("HTTP://example.com/docs/setup today", SITES), { sites: ["example.com"], paths: ["/docs/setup"], refs: [] });
+  assert.deepEqual(askScope("how is https://other.org/docs today", SITES), { sites: [], paths: [], refs: [] }); // was /docs on the site on screen
+  assert.deepEqual(askScope("how is /proxy/https://example.com/pricing doing", SITES).paths, askPaths("how is /proxy/https://example.com/pricing doing")); // an address inside a path is left as main reads it
   // asked on another site's page, the address still decides which site is read
   const calls = [], now = new Date("2026-12-02T12:00:00Z");
   const env = { DEMO: (name, p) => { calls.push([name, p]); return name === "askDays" ? [{ d: "2026-12-01", views: 2, visits: 1 }] : []; } };
