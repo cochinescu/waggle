@@ -39,7 +39,7 @@ or `data-waggle-path="/invite/:code"` on that page’s `<html>`, or `<script>win
 
 ## How people are counted
 
-A person counts once a day per site. The hash is SHA-256 of a random daily salt, the IP, the user agent and the site, cut to 96 bits. The salt lives in your KV store for about 49 hours and is then deleted, so the hash can’t be recomputed, reversed or linked across days or sites. Each day’s salt is made once, by the collector’s hourly job (and by setup for the first two days), never on a visitor’s request. If it isn’t there yet, the view still counts without a hash and the console marks that day’s people as “about”.
+A person counts once a day per site. The hash is SHA-256 of a random daily salt, the IP, the user agent and the site, cut to 96 bits. The salt lives in your KV store for about 49 hours (up to a day longer if you change the timezone to one further west) and is then deleted, so the hash can’t be recomputed, reversed or linked across days or sites. Each day’s salt is made once, by the collector’s hourly job (and by setup for the first two days), never on a visitor’s request. If it isn’t there yet, the view still counts without a hash and the console marks that day’s people as “about”.
 
 ## Floods
 

@@ -133,7 +133,7 @@ test("salts: one writer (the cron); a beacon never mints one; missing vs outage 
   const env = { SALT }, t = Date.parse("2026-12-02T12:00:00Z");
   assert.equal(await person(env, "1.2.3.4", "ua", "a.com", "2026-12-02"), ""); // no salt yet: counted without a people hash
   assert.equal(puts, 0);
-  assert.deepEqual(await ensureSalts(env, "Europe/London", t), ["salt:2026-12-01", "salt:2026-12-02", "salt:2026-12-03"]);
+  assert.deepEqual(await ensureSalts(env, "Europe/London", t), ["salt:2026-12-02", "salt:2026-12-03"]); // never yesterday's: nothing is hashed with it
   assert.deepEqual(await ensureSalts(env, "Europe/London", t), []); // already there: nothing rewritten
   failGet = true;
   assert.deepEqual(await ensureSalts({ SALT }, "Pacific/Kiritimati", t), []); // can't read: never overwrite
@@ -227,4 +227,29 @@ test("forgetOthers keeps an expiry on the KV list, like rememberMe", async () =>
   assert.deepEqual(puts.at(-1), { expiration: Math.ceil((now + 1000 + ME_TTL) / 1000) }); // was written with no expiry: kept until uninstall
   _resetMe(); await forgetOthers(env, "77.7.7.7", now + 3000); // from a network that isn't on the list: nothing is kept
   assert.deepEqual(stored.nets, {}); assert.deepEqual(puts.at(-1), { expiration: Math.ceil((now + 3000) / 1000) + 60 });
+});
+
+test("salts: each day's salt has one value for its whole life, across a timezone change too", async () => {
+  const { ensureSalts, SALT_TTL } = await import("../shared/salt.js");
+  let now, tick = Date.parse("2026-12-01T00:07:00Z");
+  const m = new Map(), values = new Map(), born = new Map(), ends = new Map(); // a KV that honours expiry
+  const live = (k) => { const e = m.get(k); if (e && e.exp <= now) m.delete(k); return m.get(k); };
+  const SALT = {
+    get: async (k) => (live(k) ? live(k).v : null),
+    put: async (k, v, o) => { m.set(k, { v, exp: o.expiration ? o.expiration * 1000 : now + o.expirationTtl * 1000 }); ends.set(k, m.get(k).exp); values.set(k, new Set([...(values.get(k) || []), v])); if (!born.has(k)) born.set(k, now); },
+    list: async ({ prefix }) => ({ keys: [...m.keys()].filter((k) => k.startsWith(prefix) && live(k)).map((k) => ({ name: k, expiration: Math.floor(m.get(k).exp / 1000) })) }),
+  };
+  const hourly = async (until, tz) => { for (; tick < Date.parse(until); tick += 3600e3) await ensureSalts({ SALT }, tz, (now = tick)); };
+  await hourly("2026-12-04T20:30:00Z", "Europe/London");
+  for (const d of ["2026-12-01", "2026-12-02"]) { // a day's salt was made again, as “yesterday”, an hour after it ran out
+    assert.equal(values.get("salt:" + d).size, 1, d);
+    assert.equal(ends.get("salt:" + d) - born.get("salt:" + d), SALT_TTL * 1000, d + " is gone 49 hours after it was made");
+  }
+  // 20:30 UTC on the 4th, the owner moves to Los Angeles: there the 4th lasts until 08:00 UTC, and its salt runs out at 01:07
+  const before = await SALT.get("salt:2026-12-04");
+  await hourly("2026-12-05T07:30:00Z", "America/Los_Angeles");
+  assert.match(before, /^[0-9a-f]{64}$/); assert.equal(await SALT.get("salt:2026-12-04"), before); // was a new value from 01:07: one visitor, two people
+  await hourly("2026-12-09T00:00:00Z", "America/Los_Angeles");
+  for (const [k, set] of values) assert.equal(set.size, 1, k);
+  assert.equal(ends.get("salt:2026-12-04") > Date.parse("2026-12-05T08:00:00Z") && ends.get("salt:2026-12-04") <= Date.parse("2026-12-05T10:07:00Z"), true); // an hour or two after that day ended there
 });

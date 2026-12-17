@@ -38,11 +38,27 @@ export async function person(env, ip, ua, site, day) {
   return [...new Uint8Array(h).slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-// The cron's job: yesterday, today and tomorrow in the owner's timezone, each made once. Only a
-// confirmed missing key is written; a read that fails leaves it for the next hour.
+// Today's salt has to outlive today. Its 49 hours run from when it was made, in the timezone of that
+// moment: after a change to a timezone further west it ran out mid-day and was made again, so warm
+// isolates (old value) and cold ones (new value) counted one person twice. It is kept, same value,
+// until an hour or two after today ends. A read that fails leaves it for the next hour.
+async function keepToday(env, tz, now) {
+  const today = dayOf(new Date(now), tz), k = "salt:" + today;
+  const key = ((await env.SALT.list({ prefix: k })).keys || []).find((x) => x.name === k);
+  let end = key && key.expiration * 1000;
+  if (!end || dayOf(new Date(end), tz) > today) return;
+  while (dayOf(new Date(end), tz) <= today) end += 3600e3;
+  const v = await env.SALT.get(k);
+  if (v) await env.SALT.put(k, v, { expiration: Math.ceil(end / 1000) + 3600 });
+}
+
+// The cron's job: today and tomorrow in the owner's timezone, each made once. Only a confirmed missing
+// key is written; a read that fails leaves it for the next hour. Yesterday's is never made: nothing is
+// hashed with it, and making it put a second value under a key whose first had just run out.
 export async function ensureSalts(env, tz, now = Date.now()) {
   const made = [];
-  for (const t of [now - 86400e3, now, now + 86400e3]) {
+  try { await keepToday(env, tz, now); } catch {}
+  for (const t of [now, now + 86400e3]) {
     const k = "salt:" + dayOf(new Date(t), tz);
     let has;
     try { has = await env.SALT.get(k); } catch { continue; }
