@@ -53,7 +53,7 @@ For a single browser instead, open any page of a site with `?waggle-ignore=1`. T
 
 ## Ask (off unless you switch it on)
 
-When you switch Ask on in Settings and ask a question, the question, your last few questions and answers in that chat, and the numbers on your screen (totals, top pages, sources, countries, devices, latest page views) go to Workers AI in your own Cloudflare account. If the question names one of your sites, a referring site or a page, the console Worker adds the matching page views from the last 30 days and daily totals for the last 92; page paths and sources are reduced to plain characters first. Nothing leaves Cloudflare and nothing is sent to Waggle or anyone else. The chat itself is kept only in that browser tab (session storage) and gone when the tab closes; your settings store keeps a count of today’s questions for two days.
+When you switch Ask on in Settings and ask a question, the question, your last few questions and answers in that chat, and the numbers on your screen (totals, top pages, sources, countries, devices, latest page views) go to Workers AI in your own Cloudflare account. If the question names one of your sites, a referring site or a page, the console Worker adds the matching page views from the last 30 days, totals for the last 92 days and daily totals for up to 35 of them; page paths and sources are reduced to plain characters first. Nothing leaves Cloudflare and nothing is sent to Waggle or anyone else. The chat itself is kept only in that browser tab (session storage) and gone when the tab closes; your settings store keeps a count of today’s questions for two days.
 
 ## Who can see the stats
 
