@@ -29,6 +29,14 @@ test("the Sites board sparklines end at the running month's last elapsed day", (
   const wk = (r) => [...runInNewContext(days + "\n" + line("const rEnd = ") + "\n" + line("const wk = ") + "\nwk", { r, S })];
   assert.deepEqual(wk({ first: "2026-12-01", last: "2026-12-31", today: "2026-12-17" }), ["2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"]); // was none: 25–31 Dec hold no data
   assert.equal(wk({ first: "2026-12-11", last: "2026-12-17" }).length, 7);
+  // The Sites board's own trend: the remembered history (SPKH) under this read's series, one value per day of wk.
+  const trend = src.match(/trend: (wk\.length.*?: null) \}\)/);
+  assert.ok(trend, "app.js.txt has no Sites board trend: wk.length …");
+  const per = [{ site: "a.com", visits: 3, series: { "2026-12-17": { visits: 3 } } }, { site: "b.com", visits: 2, series: { "2026-12-17": { visits: 2 } } }]; // a light read: today only
+  const SPKH = { "a.com": Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`2026-12-${10 + n}`, { visits: n }])) };
+  const lines = (r, S) => runInNewContext(days + "\n" + line("const rEnd = ") + "\n" + line("const wk = ") + `\nconst t = ${trend[1]};\nt && JSON.stringify(per.map((s) => t([s.site, s.visits, s.site])))`, { r, S, per, SPKH });
+  assert.deepEqual(JSON.parse(lines({ first: "2026-12-01", last: "2026-12-31", today: "2026-12-17" }, S)), [[1, 2, 3, 4, 5, 6, 3], [0, 0, 0, 0, 0, 0, 2]]);
+  assert.equal(lines({ first: "2026-12-01", last: "2026-12-31", today: "2026-12-01" }, S.slice(0, 1)), null); // one day of data: no sparkline
 });
 
 test("arrow keys step the range only without a modifier", () => {
@@ -39,17 +47,18 @@ test("arrow keys step the range only without a modifier", () => {
   };
   assert.deepEqual(press({}), ["?step=-1"]);
   assert.deepEqual(press({ key: "ArrowRight" }), ["?step=1"]);
-  for (const m of ["altKey", "metaKey", "ctrlKey", "shiftKey"]) assert.deepEqual(press({ [m]: true }), [], m); // Alt+← and ⌘← are the browser's Back
+  for (const key of ["ArrowLeft", "ArrowRight"]) for (const m of ["altKey", "metaKey", "ctrlKey", "shiftKey"]) assert.deepEqual(press({ key, [m]: true }), [], `${m} ${key}`); // Alt+← and ⌘← are the browser's Back, ⌘→ Forward
 });
 
 test("the hero chart draws its end dot for a single point", () => {
   const h = span("  function hero(", "el.innerHTML = g;").replace(/el\.innerHTML = g;.*$/, "return g; }");
   const dots = (vals, o) => [...runInNewContext(h + "\nhero({ id: 'hchart', clientWidth: 800, setAttribute() {} }, vals, null, vals.map(String), null, null, o)", {
     vals, o, $: () => ({ classList: { contains: () => false } }), untip() {}, esc: String, fmt: String, heroArgs: null,
-  }).matchAll(/<circle class="data" cx="([\d.]+)"/g)].map((m) => +m[1]);
-  assert.deepEqual(dots([7], { partial: true }), [380]); // the 1st of a running month: one day, one dot
-  assert.deepEqual(dots([3, 5], { partial: true }), [760]);
-  assert.deepEqual(dots(Array(24).fill(0), { upto: 0, now: 0.5, partial: true }), [0]); // 00:00–00:59 today: the dot sits on the first hour
+  }).matchAll(/<circle class="data" cx="([\d.]+)" cy="([\d.]+)"/g)].map((m) => [+m[1], +m[2]]);
+  // 800 × 320: the plot runs from y 72 to 292, its top a 1/2/5 step above the largest value.
+  assert.deepEqual(dots([7], { partial: true }), [[380, 292 - (7 / 8) * 220]]); // the 1st of a running month: one day, one dot, at its value
+  assert.deepEqual(dots([3, 5], { partial: true }), [[760, 292 - (5 / 6) * 220]]);
+  assert.deepEqual(dots(Array(24).fill(0), { upto: 0, now: 0.5, partial: true }), [[0, 292]]); // 00:00–00:59 today: the dot sits on the first hour, on the baseline
 });
 
 test("the Sites view keeps every day of a running month and greys the days still to come", () => {
