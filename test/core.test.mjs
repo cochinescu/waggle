@@ -374,6 +374,10 @@ test("a path part with @ is collapsed when it holds an address; handles and pack
     // A token behind a leading @ is still a token, as it was before the @ rule changed.
     ["/invite/@a8Kz2Q", "/invite/*"], ["/invite/%40a8Kz2Q", "/invite/*"], ["/reset/@abcdefghijklmnop123456aa", "/reset/*"], ["/invite/@abcdefabcdefabcdef", "/invite/*"],
     ["/@eyJhbGciOiJIUzI1NiJ9xYz12345", "/*"], ["/reset/@3f2a9c1be0d84a7f9e1c2b3a4d5e6f70", "/reset/*"], ["/@1234567", "/*"], ["/@x7k2p9", "/*"], ["/@12345678", "/*"],
+    // Only a clean handle or scope keeps its leading @: an encoded separator, a space or a broken escape
+    // after it is hidden, as before the @ rule changed (these were kept verbatim).
+    ["/reset/@a8Kz2Q%2F", "/reset/*"], ["/invite/@abcdefabcdefabcdef%20", "/invite/*"], ["/@a8Kz2Q%3F", "/*"], ["/@a8Kz2Q%2Fx", "/*"],
+    ["/@alice%40example.org%FF", "/*"], ["/u/alice%40example.org%FF", "/u/*"], // an address behind an escape that can't be decoded
   ];
   for (const [p, want] of cases) assert.equal(cleanPath(p), want, p);
 });

@@ -58,9 +58,12 @@ function tokenPart(p) {
   return false;
 }
 export function idLike(seg) {
-  const d = decode(String(seg || ""));
+  const raw = String(seg || ""), d = decode(raw);
   if (!d) return false;
+  const broken = raw.includes("%") && d === raw; // a valid escape always changes the string, so this one failed to decode
+  if (broken && /%40/i.test(raw)) return true; // an encoded @ that can't be read: treated as an address
   if (d.lastIndexOf("@") > 0) return true; // email addresses in invite or unsubscribe links; /@handle and /@scope/pkg are names
+  if (d[0] === "@" && (broken || !/^@[A-Za-z0-9][A-Za-z0-9._-]*$/.test(d))) return true; // only a clean handle or scope keeps its @
   const t = d.replace(/^@/, ""); // a leading @ is judged by what follows it: /@a8Kz2Q is still a token
   if (UUID.test(t)) return true;
   if (/^\+?\d{7,}$/.test(t)) return true; // a long number on its own (order ids, phone numbers); /2026 and /12345 stay
