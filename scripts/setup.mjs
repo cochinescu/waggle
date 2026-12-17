@@ -583,8 +583,9 @@ async function workerNow(name) {
 }
 // A first collector deploy that didn't finish: record by identity the Worker it left behind, if any, so only
 // that Worker counts as this folder's own later (an adopted one with the same name keeps the owner's settings).
-async function collectorStopped() {
-  if (state.collectorStarted !== true || state.collectorRoute) return;
+// `fresh`: no collector existed before this deploy, so any Worker there now is the one it made.
+async function collectorStopped(fresh) {
+  if (!fresh || state.collectorStarted !== true || state.collectorRoute) return;
   const w = await workerNow("waggle-collector");
   if (w === undefined) return; // can't tell: the next run treats it as someone else's
   if (w) state.collectorHalfMade = w; else state.collectorStarted = false; // nothing was made
@@ -618,7 +619,8 @@ async function deploy(stored) {
   // first deploy (fresh), and the one that deploy left behind was recorded by identity (collectorStopped). --adopt is
   // also passed to approve that very Worker, and by hand adoption is typed, so the flag said neither. With no record
   // (an install begun before this release) it could be an owner's: it keeps its settings, and NO_ADDRESS says what to switch on.
-  if (route.fresh) { state.collectorStarted = true; delete state.collectorHalfMade; save(); }
+  const fresh = !!route.fresh;
+  if (fresh) { state.collectorStarted = true; delete state.collectorHalfMade; save(); }
   const halfMade = !state.collectorRoute && !route.workersDev && !route.hosts.length && !!state.collectorHalfMade
     && sameWorker(state.collectorHalfMade, await workerNow("waggle-collector"));
   if (halfMade) route = { workersDev: true, hosts: [] }; // an adopted collector keeps the owner’s settings
@@ -629,7 +631,7 @@ async function deploy(stored) {
     flagWarn("The collector’s workers.dev address is off and it has no Custom Domain; setup keeps it that way, so check your sites reach it through a route of your own.");
   } else if (!route.workersDev || route.hosts.length) note(`keeping the collector’s address: ${route.hosts.join(", ") || "workers.dev"}${route.workersDev ? "" : " (workers.dev off)"}`);
   writeFileSync(join(ROOT, "collector/wrangler.jsonc"), renderCollector(readFileSync(join(ROOT, "collector/wrangler.template.jsonc"), "utf8"), { __SALT_KV_ID__: state.saltKv, __SETTINGS_KV_ID__: state.settingsKv, __ACCOUNT_ID__: state.accountId }, route));
-  let r = await deployWorker("collector", "Collector", collectorStopped);
+  let r = await deployWorker("collector", "Collector", () => collectorStopped(fresh));
   await ownWorker("waggle-collector"); // before anything else can fail
   delete state.collectorHalfMade;
   state.collectorRoute = { workersDev: route.workersDev, hosts: route.hosts };

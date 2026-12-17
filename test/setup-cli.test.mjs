@@ -281,6 +281,25 @@ test("a collector this folder's stopped first deploy left behind gets its worker
   assert.match(r.stdout, /WAGGLE_DONE .*waggle-collector\.acme\.workers\.dev/);
 });
 
+test("a collector adopted after a half-made one never takes its place as this folder's own", (t) => {
+  const f = fixture(t);
+  f.scene({ fail: { "waggle-collector": AE } });
+  let r = f.run(ARGS); // leaves a half-made collector, recorded by identity
+  assert.match(r.stdout, /WAGGLE_NEED analytics-engine/);
+  // The owner replaces it with their own (workers.dev on); it is adopted, and its deploy fails.
+  f.scene({ workers: [{ id: "waggle-collector", tag: "owner-B" }], collectorDev: true, fail: { "waggle-collector": { text: "network error" } } });
+  assert.match(f.run(ARGS).stdout, /WAGGLE_NEED adopt/);
+  r = f.run([...ARGS, "--adopt"]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  // They switch its workers.dev off (a route of their own); the next run keeps it that way.
+  f.scene({ ...f.scene(), collectorDev: false, fail: {} });
+  r = f.run([...ARGS, "--adopt"]);
+  if (/WAGGLE_NEED adopt/.test(r.stdout)) r = f.run([...ARGS, "--adopt"]);
+  assert.equal(f.scene().collectorDev, false, r.stdout);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /WAGGLE_FAIL Waggle can’t tell the collector’s address/);
+});
+
 test("a first deploy that made nothing never makes a later, adopted collector this folder's own", (t) => {
   const f = fixture(t);
   f.scene({ fail: { "waggle-collector": { text: "network error" } } });
