@@ -75,13 +75,13 @@ const TTY = !!process.stdout.isTTY && !process.env.NO_COLOR;
 const paint = (code) => (t) => (TTY ? `\x1b[${code}m${t}\x1b[0m` : String(t));
 const B = paint(1), DIM = paint(2), YEL = paint(33), CYAN = paint(36), GREEN = paint(32), RED = paint(31), LINK = paint("4;36");
 const say = (s = "") => process.stdout.write(s + "\n");
-const WARNINGS = []; // agent mode: repeated in WAGGLE_DONE so they reach the person
+const WARNINGS = []; // agent mode: repeated in WAGGLE_DONE so they reach the person, also after a rerun (state.warnings)
 let STEP = 0, STEPS = 0; // STEPS > 0 numbers the sections (full setup only)
 const step = (s) => { STEP++; say(`\n${B(STEPS ? `Step ${STEP} of ${STEPS} · ${s}` : s)}`); emit({ t: "step", n: STEP, title: s }); };
 const done = (s) => { say(DIM(`  ✓ ${s}`)); emit({ t: "done", text: s }); };
 const note = (s) => { say(DIM(`  ${s}`)); emit({ t: "note", text: s }); };
 const warn = (s) => { say(YEL(`  ! ${s}`)); emit({ t: "warn", text: s }); };
-const flagWarn = (s) => { warn(s); WARNINGS.push(s); };
+const flagWarn = (s) => { warn(s); if (!WARNINGS.includes(s)) WARNINGS.push(s); if (state) { state.warnings = [...WARNINGS]; save(); } };
 const you = (title, lines) => {
   emit({ t: "you", title, lines });
   say(`\n  ${YEL(B("▶ Your turn"))}${title ? YEL(B(", " + title)) : ""}`);
@@ -873,7 +873,7 @@ async function uninstall() {
     else { failed++; say(RED(`  ✗ couldn’t remove a KV store: ${((r && r.errors[0] && r.errors[0].message) || "Cloudflare didn’t answer").slice(0, 200)}`)); }
   }
   if (failed) die("Some stores are left; run npm run uninstall again to finish.");
-  for (const k of ["team", "aud", "installed", "accessShown", "meKey", "adopted", "approved", "pendingAdopt", "owned", "collectorRoute", "collectorDev", "collectorStarted", "collectorHalfMade"]) delete state[k];
+  for (const k of ["team", "aud", "installed", "accessShown", "meKey", "adopted", "approved", "pendingAdopt", "owned", "collectorRoute", "collectorDev", "collectorStarted", "collectorHalfMade", "warnings"]) delete state[k];
   save();
   say(`\n${GREEN(B("✓ Waggle is removed."))} ${DIM("Your waggle.config.json stays here if you install again.")}`);
 }
@@ -889,6 +889,7 @@ const donePayload = (sites) => ({ console: state.console, collector: state.colle
   LOCKED = true;
   process.on("exit", () => releaseLock(LOCK));
   state = readState();
+  for (const w of Array.isArray(state.warnings) ? state.warnings : []) if (typeof w === "string" && !WARNINGS.includes(w)) WARNINGS.push(w); // from runs that stopped for the person
   try { if (existsSync(STATE)) chmodSync(STATE, 0o600); } catch {} lockDown(); // owner-only, also for files from older versions
   if (!UNINSTALL && !UPDATE && !DEPLOY_ONLY) { STEPS = 5; note("Five steps, about 5 minutes. Lines marked ▶ are yours to do; ? asks you something."); }
   if (PAGE) {
@@ -912,6 +913,7 @@ const donePayload = (sites) => ({ console: state.console, collector: state.colle
     if (!stored && existsSync(CONFIG)) { stored = checkSeed(readJSON(CONFIG, null)); kvPutConfig(stored); done("moved waggle.config.json into Settings"); }
     await deploy(stored);
     await checkLive();
+    delete state.warnings; save(); // they reach the person below
     say(`\n${GREEN(B("✓ Deployed"))}${state.console ? "  " + LINK(state.console) : ""}`);
     if (AGENT) say(`WAGGLE_DONE ${JSON.stringify(donePayload((stored || {}).sites || []))}`);
     else say(`  ${DIM("Script line")}  ${donePayload([]).snippet}`); // the README's “prints the new script line”: after a move to a Custom Domain the sites need it
@@ -927,7 +929,7 @@ const donePayload = (sites) => ({ console: state.console, collector: state.colle
   await deploy(c);
   await lock();
 
-  state.installed = true; save();
+  state.installed = true; delete state.warnings; save(); // they reach the person below
   say(`\n${GREEN(B("✓ Waggle is installed"))}`);
   say(`  ${DIM("Your console")}  ${LINK(state.console)}`);
   say(`  ${DIM("Sign in with")}  your Cloudflare login`);

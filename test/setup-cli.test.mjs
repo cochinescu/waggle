@@ -350,3 +350,20 @@ test("“none” skips at the sites question, with one domain on the account or 
     assert.doesNotMatch(r.stdout, /Skipped/);
   }
 });
+
+test("agent mode: a warning from a run that stopped for the person reaches the WAGGLE_DONE that follows, once", (t) => {
+  const f = fixture(t);
+  f.scene({ access: false });
+  const args = ["--sites=example.com,bad", "--timezone=UTC"];
+  let r = f.run(args);
+  assert.match(r.stdout, /Skipped \(not a web address\): bad/);
+  assert.match(r.stdout, /WAGGLE_NEED access/); // the usual first stop: Access isn't switched on yet
+  f.scene({ ...f.scene(), access: true });
+  const done = (out) => JSON.parse(out.match(/^WAGGLE_DONE (.*)$/m)[1]);
+  r = f.run(args);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(done(r.stdout).warnings, ["Skipped (not a web address): bad"]);
+  r = f.run(["--deploy-only"]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(done(r.stdout).warnings, undefined);
+});
