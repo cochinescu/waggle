@@ -324,6 +324,9 @@ function kvGet(key) {
 // From a private temp file, not the command line: with funnels the JSON can pass Windows' 32,767-character limit.
 function kvPutConfig(c) {
   const dir = mkdtempSync(join(tmpdir(), "waggle-")), file = join(dir, "config.json");
+  // Also on exit: wrangler() itself can die() (it couldn't be started), and process.exit skips finally.
+  const clean = () => rmSync(dir, { recursive: true, force: true });
+  process.on("exit", clean);
   let w;
   try {
     writeFileSync(file, JSON.stringify(c), PRIVATE);
@@ -331,7 +334,7 @@ function kvPutConfig(c) {
     w = put("config");
     // The copy a cold collector falls back to in a KV outage (shared/settings.js, BACKUP_KEY); best effort.
     if (w.ok) put("config:last");
-  } finally { rmSync(dir, { recursive: true, force: true }); } // before die(): process.exit skips finally
+  } finally { clean(); process.off("exit", clean); }
   if (!w.ok) die("Couldn’t save your settings to KV. Run setup again.\n" + w.err);
 }
 // The domains on this account, as a starting list. Read with wrangler's own login (zone read).

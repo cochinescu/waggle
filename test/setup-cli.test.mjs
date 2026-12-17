@@ -48,8 +48,11 @@ function fixture(t) {
         if (existsSync(file(argv[3]))) process.stdout.write(readFileSync(file(argv[3]), "utf8"));
         else { console.error("/values/" + argv[3] + " - 404"); process.exit(1); }
       } else if (cmd === "kv" && sub === "key" && key === "put") {
-        mkdirSync(KV, { recursive: true });
-        writeFileSync(file(argv[3]), opt("--path") !== undefined ? readFileSync(opt("--path"), "utf8") : argv[4]);
+        if (sc.flood) process.stdout.write("x".repeat(65 * 1024 * 1024)); // past setup's maxBuffer: wrangler() can't read it
+        else {
+          mkdirSync(KV, { recursive: true });
+          writeFileSync(file(argv[3]), opt("--path") !== undefined ? readFileSync(opt("--path"), "utf8") : argv[4]);
+        }
       } else if (cmd === "deploy") {
         const fail = (sc.fail || {})[name];
         if (fail) {
@@ -261,6 +264,18 @@ test("Settings reach KV from a private file, never as one long command-line argu
     assert.equal(existsSync(a[a.indexOf("--path") + 1]), false); // removed once wrangler has read it
   }
   assert.equal(f.kv("config").name, "Ada");
+});
+
+test("the private Settings file is removed when wrangler can't be run for it, too", (t) => {
+  const f = fixture(t);
+  f.scene({ flood: true });
+  const tmp = join(f.root, "tmp");
+  mkdirSync(tmp);
+  writeFileSync(join(f.root, "waggle.config.json"), JSON.stringify({ name: "Ada", timezone: "UTC", sites: ["example.com"], funnels: [FUNNEL] }));
+  const r = f.run(["--timezone=UTC"], { TMPDIR: tmp });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /WAGGLE_FAIL Couldn’t start wrangler/);
+  assert.deepEqual(readdirSync(tmp), []);
 });
 
 const AE = { halfMade: true, text: "code: 10089 You need to enable Analytics Engine" };
