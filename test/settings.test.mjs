@@ -253,3 +253,21 @@ test("salts: each day's salt has one value for its whole life, across a timezone
   for (const [k, set] of values) assert.equal(set.size, 1, k);
   assert.equal(ends.get("salt:2026-12-04") > Date.parse("2026-12-05T08:00:00Z") && ends.get("salt:2026-12-04") <= Date.parse("2026-12-05T10:07:00Z"), true); // an hour or two after that day ended there
 });
+
+test("salts: an isolate reads its cached salt again after an hour", async () => {
+  const { person, _resetSalts } = await import("../shared/salt.js");
+  _resetSalts();
+  let v = "a".repeat(64), reads = 0, down = false;
+  const env = { SALT: { get: async () => { reads++; if (down) throw new Error("down"); return v; } } };
+  const t = Date.parse("2026-12-02T12:00:00Z"), who = (min) => person(env, "1.2.3.4", "ua", "a.com", "2026-12-02", t + min * 60e3);
+  const h1 = await who(0);
+  assert.equal(await who(59), h1); assert.equal(reads, 1); // one KV read an hour, not one per view
+  v = "b".repeat(64); // the day's salt was gone and made again: a warm isolate kept hashing with the old one for as long as it lived
+  const h2 = await who(61);
+  assert.notEqual(h2, h1); assert.equal(reads, 2);
+  down = true;
+  assert.equal(await who(125), h2); assert.equal(await who(125.5), h2); assert.equal(reads, 3); // KV down: the value it has, one read a minute
+  down = false; v = null;
+  assert.equal(await who(190), ""); // deleted in KV: not kept in memory either
+  _resetSalts();
+});
