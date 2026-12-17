@@ -27,3 +27,23 @@ test("Settings offers UTC, Waggle's default timezone", () => {
   assert.deepEqual(zones(["Europe/London", "Europe/Paris"]), ["UTC", "Europe/London", "Europe/Paris"]);
   assert.deepEqual(zones(["UTC", "Europe/London"]), ["UTC", "Europe/London"]);
 });
+
+test("after a light read, Home still waits only for the site that never counted", async () => {
+  const { shapeRange } = await import("../console/src/query.js");
+  const neverSeen = runInNewContext(line("const neverSeen = ") + "\nneverSeen");
+  const carry = line("if \\(v\\.light && keep\\) ");
+  const sites = ["a.com", "b.com", "new.com"];
+  const days = Array.from({ length: 14 }, (_, i) => `2026-12-${String(4 + i).padStart(2, "0")}`); // the sparklines' 14 days up to today
+  const rows = [{ site: "a.com", d: "2026-12-16", views: 419, visits: 400, people: 300, last: "2026-12-16T23:50:00Z" }, // busy yesterday, nothing yet today
+    { site: "b.com", d: "2026-12-10", views: 20, visits: 18, people: 15, last: "2026-12-10T10:00:00Z" }];
+  const keep = shapeRange(rows, null, sites, days, ["2026-12-17"]); // the full read
+  assert.deepEqual(keep.sites.filter(neverSeen).map((s) => s.site), ["new.com"]);
+  const v = { ...shapeRange([], null, sites, ["2026-12-17"]), light: true }; // ?light=1 reads today only
+  runInNewContext(carry, { v, keep });
+  assert.deepEqual(v.sites.filter(neverSeen).map((s) => s.site), ["new.com"]); // was all three: a.com and b.com pushed new.com off Home
+  // a site's first visit in the light read still counts
+  const w = { ...shapeRange([{ site: "new.com", d: "2026-12-17", views: 1, visits: 1, people: 1, last: "2026-12-17T00:02:00Z" }], null, sites, ["2026-12-17"]), light: true };
+  runInNewContext(carry, { v: w, keep });
+  assert.deepEqual(w.sites.filter(neverSeen).map((s) => s.site), []);
+  assert.equal(w.sites.find((s) => s.site === "new.com").last, "2026-12-17T00:02:00.000Z");
+});
