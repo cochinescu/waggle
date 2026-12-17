@@ -42,7 +42,7 @@ function fixture(t) {
       const save = () => writeFileSync(SC, JSON.stringify(sc));
       if (cmd === "whoami") console.log(JSON.stringify({ accounts: [{ id: "acme", name: "Acme" }] }));
       else if (cmd === "auth") console.log(JSON.stringify({ type: "oauth", token: "fake_token_for_local_tests_only" }));
-      else if (cmd === "kv" && sub === "namespace" && key === "list") console.log("[]");
+      else if (cmd === "kv" && sub === "namespace" && key === "list") console.log(JSON.stringify(sc.namespaces || []));
       else if (cmd === "kv" && sub === "namespace" && key === "create") console.log('id = "' + (argv[3] === "waggle-salt" ? "a" : "b").repeat(32) + '"');
       else if (cmd === "kv" && sub === "key" && key === "get") {
         if (existsSync(file(argv[3]))) process.stdout.write(readFileSync(file(argv[3]), "utf8"));
@@ -402,4 +402,46 @@ test("Ctrl+C at a question stops setup and tells the setup page", { skip: proces
   assert.equal(last.t, "fail");
   assert.match(last.text, /stopped \(Ctrl\+C\).*npm run setup/);
   assert.equal(existsSync(join(f.root, ".waggle-lock")), false);
+});
+
+test("npm run deploy by hand prints the script line, with the collector's current address", (t) => {
+  const f = fixture(t);
+  writeFileSync(f.state, JSON.stringify({
+    accountId: "acme", saltKv: "salt", settingsKv: "settings", meKey: true, aud, team,
+    owned: { "worker:waggle": { tag: "console-tag" }, "worker:waggle-collector": { tag: "collector-tag" } },
+  }));
+  const r = f.raw(["--deploy-only"]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /<script defer referrerpolicy="no-referrer" src="https:\/\/waggle-collector\.acme\.workers\.dev\/w\.js"><\/script>/);
+});
+
+test("deploy and update send a KV store they can't adopt to npm run setup", (t) => {
+  const f = fixture(t);
+  f.scene({ namespaces: [{ id: "c".repeat(32), title: "waggle-settings" }] });
+  writeFileSync(f.state, JSON.stringify({ accountId: "acme", saltKv: "a".repeat(32) })); // from before Settings existed
+  const r = f.run(["--deploy-only"]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /WAGGLE_FAIL A KV store named waggle-settings already exists and wasn’t adopted\. Run npm run setup to decide about it\./);
+});
+
+test("verify: a page that answers with an error is unreachable, not missing the line", (t) => {
+  const f = fixture(t);
+  const C = "https://waggle-collector.acme.workers.dev";
+  writeFileSync(f.state, JSON.stringify({ collector: C }));
+  writeFileSync(join(f.root, "verify-fetch.mjs"), `
+    const tag = '<script defer src="${C}/w.js"></script>';
+    globalThis.fetch = async (input) => {
+      const u = new URL(input);
+      if (u.origin === "${C}" && u.pathname === "/w.js") return new Response("", { headers: { "content-type": "application/javascript" } });
+      if (u.origin === "${C}") return new Response(null, { status: 204, headers: { "x-waggle-probe": "ok" } });
+      if (u.hostname === "blocked.test") return new Response("<html>Forbidden</html>", { status: 403 });
+      if (u.hostname === "down.test") return new Response("<html>Unavailable</html>", { status: 503 });
+      if (u.hostname === "bare.test") return new Response("<html></html>");
+      if (u.hostname === "ok.test") return new Response("<html><head>" + tag + "</head></html>");
+      throw new Error("Unexpected mocked request: " + input);
+    };
+  `);
+  const r = spawnSync(process.execPath, ["--import", "./verify-fetch.mjs", "scripts/verify.mjs", "blocked.test", "down.test", "bare.test", "ok.test"], { cwd: f.root, encoding: "utf8", timeout: 10_000 });
+  assert.deepEqual(JSON.parse(r.stdout.match(/^WAGGLE_VERIFY (.*)$/m)[1]), { "blocked.test": "unreachable", "down.test": "unreachable", "bare.test": "missing", "ok.test": "ok" });
+  assert.match(r.stdout, /blocked\.test: .* answered 403/);
 });

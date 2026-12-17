@@ -44,6 +44,7 @@ test("the page server refuses other hosts, origins and bad answers", { timeout: 
     assert.equal((await post({ origin: "https://evil.example" }, JSON.stringify({ id: "q1", value: "x" }))).status, 403);
     assert.equal((await post({}, "not json")).status, 400);
     assert.equal((await post({}, JSON.stringify({ id: 1, value: "x" }))).status, 400);
+    assert.equal((await post({}, "null")).status, 400); // JSON, but no answer: the server stays up (below)
     assert.equal((await post({ origin: u.origin }, JSON.stringify({ id: "q1", value: "a.com" }))).status, 204);
     // long site lists: a structured array up to the real 100-site limit, with a reason when refused
     const long = Array.from({ length: 100 }, (_, i) => `site-${i}-${"x".repeat(140)}.example.com`);
