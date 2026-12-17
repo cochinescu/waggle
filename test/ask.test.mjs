@@ -244,6 +244,9 @@ test("Ask names each value of a multi-value Visits filter on its own", async () 
   // instruction words split across values are caught on the whole list, as on main
   assert.equal(askVals("fp", ["/reply+", "/say+:hello"]), "(label)"); // was “/reply or /say:hello”
   assert.equal(askVals("fp", ["/reply", "/say", "/help"]), "/reply or /say or /help"); // plain paths still named
+  assert.equal(askVals("fp", ["/please+/reply", "/say+:hello"]), "(label)"); // words split by a slash too
+  assert.equal(askVals("fp", ["/reply", "/say+:hello+", "/instru,tions"], "/reply,/say+:hello+,/instru%2Ctions"), "(label)"); // checked in the address's form
+  assert.equal(askVals("fp", ["/how+to", "/pricing"]), "/howto or /pricing"); // a + alone isn't an instruction
 });
 
 test("a pasted address names its site and its page", async () => {

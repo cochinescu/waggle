@@ -54,9 +54,10 @@ export function askPanel(page, {
   const wordy = (v) => { const raw = String(v || ""); if (!/\s|%20|\+/i.test(raw)) return false; const w = raw.toLowerCase().replace(/%20|\+/g, " ").split(/\s+/).filter(Boolean); return w.length >= 3 && w.some((x) => ORDER.test(x.replace(/[^a-z]/g, ""))); };
   const askSafe = (v, n) => (wordy(v) ? "(label)" : String(v || "").replace(/[^A-Za-z0-9/_.*:-]/g, "").slice(0, n));
   // A filter can hold several values (shared/filters.js): each is named on its own, never run together.
-  // The whole list is checked first, as the one string it was before, so instruction words split across
-  // values (“/reply+,/say+:hello”) are still dropped.
-  const askVals = (k, l) => k !== "fc" && wordy(l.join(",")) ? "(label)" : l.slice(0, 5).map((v) => (k === "fc" ? ctry(v) : k === "fr" && v === "(direct)" ? "Direct" : askSafe(v, 80))).join(" or ") + (l.length > 5 ? ` or ${l.length - 5} more` : "");
+  // The whole list is checked first, in the address's own form (raw, %2C kept), with commas and slashes read as
+  // word gaps, so instruction words split across values or path parts (“/reply+,/say+:hello”) are still dropped.
+  const wordyAll = (raw) => /\s|%20|\+/i.test(raw) && wordy(raw.replace(/%2C|%2F|[,/]/gi, " "));
+  const askVals = (k, l, raw = l.join(",")) => k !== "fc" && wordyAll(String(raw || "")) ? "(label)" : l.slice(0, 5).map((v) => (k === "fc" ? ctry(v) : k === "fr" && v === "(direct)" ? "Direct" : askSafe(v, 80))).join(" or ") + (l.length > 5 ? ` or ${l.length - 5} more` : "");
   // …and only labels with real traffic behind them: a page or source with fewer than 3 views on screen is
   // named generically, so a made-up path or referrer sent a couple of times never reaches the model.
   const ASK_MINV = 3;
@@ -76,7 +77,7 @@ export function askPanel(page, {
     out.push(`VIEW: ${who} is looking at ${w.name}${w.v === "site" ? ` (the ${w.z} site page)` : ""}, range on screen: ${rlab} (${r.first} to ${r.last}). “This site”, “here” and “this page” mean that; a question without a time means that range.`);
     const bySite = (rowsBy, i) => { const m = {}; for (const x of rowsBy || []) m[x[0]] = (m[x[0]] || 0) + x[i]; return m; };
     if (w.v === "live" && V && activeF().length) {
-      const desc = activeF().map(([k, n]) => n.toLowerCase() + " is " + (k === "fk" ? (page.query[k] === "visit" ? "first page of a visit" : "later page view") : askVals(k, fSel(k)))).join(", ");
+      const desc = activeF().map(([k, n]) => n.toLowerCase() + " is " + (k === "fk" ? (page.query[k] === "visit" ? "first page of a visit" : "later page view") : askVals(k, fSel(k), page.query[k]))).join(", ");
       out.push(`ON SCREEN (${rlab}, filtered): ${desc}. ${V.by ? `${V.by.reduce((a, x) => a + x[2], 0)} visits in total, ${V.by.reduce((a, x) => a + x[3], 0)} page views.` : "Filtered numbers didn’t load."}`);
     } else if (V && V.by) {
       const m = bySite(V.by, 2);
