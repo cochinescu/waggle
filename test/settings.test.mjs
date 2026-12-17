@@ -216,19 +216,19 @@ test("rememberMe expires the KV list at the latest retained network's expiry", a
 });
 
 test("forgetOthers keeps an expiry on the KV list, like rememberMe", async () => {
-  const { ME_TTL, rememberMe, forgetOthers, _resetMe } = await import("../shared/me.js");
+  const { ME_TTL, rememberMe, forgetOthers, meKey, _resetMe } = await import("../shared/me.js");
   _resetMe();
   const puts = []; let stored = null;
   const env = { ME_KEY: "test-key", SETTINGS: { get: async () => stored, put: async (k, v, o) => { stored = JSON.parse(v); puts.push(o); } } };
   const now = 1e12;
   await rememberMe(env, "81.2.3.4", now); _resetMe(); await rememberMe(env, "90.1.1.1", now + 1000);
   await forgetOthers(env, "90.1.1.1", now + 2000);
-  assert.equal(Object.keys(stored.nets).length, 1);
+  assert.deepEqual(stored.nets, { [await meKey(env, "90.1.1.1")]: now + 1000 + ME_TTL }); // the network you are on, not the other one
   assert.deepEqual(puts.at(-1), { expirationTtl: Math.ceil((1000 + ME_TTL - 2000) / 1000) }); // was written with no expiry: kept until uninstall
   // from the older network: the list carries that network's own expiry, not the newest one's
   _resetMe(); stored = null; await rememberMe(env, "81.2.3.4", now); _resetMe(); await rememberMe(env, "90.1.1.1", now + 1000);
   await forgetOthers(env, "81.2.3.4", now + 2000);
-  assert.deepEqual(Object.values(stored.nets), [now + ME_TTL]);
+  assert.deepEqual(stored.nets, { [await meKey(env, "81.2.3.4")]: now + ME_TTL });
   assert.deepEqual(puts.at(-1), { expirationTtl: Math.ceil((ME_TTL - 2000) / 1000) });
   _resetMe(); await forgetOthers(env, "77.7.7.7", now + 3000); // from a network that isn't on the list: nothing is kept
   assert.deepEqual(stored.nets, {}); assert.deepEqual(puts.at(-1), { expirationTtl: 60 });
