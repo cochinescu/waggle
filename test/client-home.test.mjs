@@ -95,6 +95,22 @@ test("the live check marks a gap only when visits may really be missing", async 
 const fsrc = readFileSync(new URL("../console/client/funnel-views.js.txt", import.meta.url), "utf8");
 const fline = (start) => { const m = fsrc.match(new RegExp("^ *" + start + ".*$", "m")); assert.ok(m, `funnel-views.js.txt has no line starting ${start}`); return m[0]; };
 
+test("a dated funnel step never shows more than 100% made it", () => {
+  const rateOf = (tail, b) => runInNewContext(fline("const fRate = ") + "\n" + fline("const rateOf = ") + "\nrateOf", { tail, b });
+  const st = { counts: [10, 6, 8], allBridge: 6 }; // 6 tracked sign-ups, 8 payments dated to the range
+  assert.equal(rateOf(true, 0)({ counts: [10, 8], allBridge: 6 }, 1), 1); // was 1.33: “133% made it”
+  assert.equal(rateOf(true, 1)(st, 2), 1);
+  assert.equal(rateOf(true, 1)(st, 1), 0.6); // before the seam: the plain step rate
+  assert.equal(rateOf(false, 2)({ counts: [10, 4, 2] }, 2), 0.5);
+  // the first-funnel card's fallback, with no converted figure
+  const hl = fsrc.match(/about \$\{(fPct\(p\.converted[^\n]*?\))\} made it/);
+  assert.ok(hl, "funnel-views.js.txt has no “about … made it” line");
+  const about = (p, first, last) => runInNewContext(fline("const fPct = ") + "\n" + hl[1], { p, first, last });
+  assert.equal(about({ converted: null }, 6, 8), "100%"); // was 133%
+  assert.equal(about({ converted: 0.8 }, 6, 8), "80%");
+  assert.equal(about({ converted: null }, 10, 4), "40%");
+});
+
 test("Funnels' Settings button keeps the range and drops the Visits filters, as the dock does", () => {
   const ln = fline("if \\(!v\\.all\\.length\\) return ");
   const keys = [...src.slice(src.indexOf("  const LFK = ["), src.indexOf("  const MULTI = ")).matchAll(/^ {4}\["(\w+)"/gm)].map((m) => [m[1]]);
