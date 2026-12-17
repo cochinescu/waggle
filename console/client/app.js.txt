@@ -945,8 +945,11 @@
     const live = all.filter((s) => s.visits).sort((a, b) => b.visits - a.visits), quiet = all.filter((s) => !s.visits);
     const tot = live.reduce((a, s) => a + s.visits, 0);
     const ds = [];
-    for (let d = r.first; d <= (r.today || r.last); d = dayAdd(d, 1)) ds.push(d); // a running month stops at today
-    const axis = day ? ["00:00", "12:00", "24:00"] : [nice(ds[0]), nice(ds[Math.floor(ds.length / 2)]), r.includesNow ? "Today" : nice(ds[ds.length - 1])];
+    for (let d = r.first; d <= r.last; d = dayAdd(d, 1)) ds.push(d);
+    // A running month keeps all its slots; the days after today stay grey, and "Today" names only the slot that is today.
+    const ti = r.includesNow ? ds.indexOf(r.today || r.last) : -1;
+    const axis = day ? ["00:00", "12:00", "24:00"] : [nice(ds[0]), nice(ds[Math.floor(ds.length / 2)]), ti === ds.length - 1 ? "Today" : nice(ds[ds.length - 1])];
+    const bo = day ? (r.includesNow ? { upto: nowH } : {}) : ti >= 0 ? { upto: ti } : {};
     const pages = (v.boards && v.boards.pages) || [];
     const card = (s) => {
       const noHours = day && !v.siteHours; // no usable hourly snapshot: say so, never draw 24 zeros
@@ -955,7 +958,7 @@
       return pcard({
         go: siteLink(s.site), c: color(s.site), name: s.site, nw: newSince(v, s.site), url: s.site, big: fmt(s.visits), unit: s.visits === 1 ? "visit" : "visits",
         delta: s.prev && s.prev.visits ? pct(s.visits, s.prev.visits) : null, approx: !!(v.sampled || v.prevSampled),
-        chart: noHours ? `<p class="empty">Couldn’t load the hours just now.</p>` : bars(vals, color(s.site), day && r.includesNow ? { upto: nowH } : {}), axis,
+        chart: noHours ? `<p class="empty">Couldn’t load the hours just now.</p>` : bars(vals, color(s.site), bo), axis,
         facts: [["People", `<span>${s.sampled || s.peopleGap ? "about " : ""}${fmt(s.people)}</span>`], ["Page views", `<span>${fmt(s.views)}</span>`], ["Top page", tp ? `<span>${esc(tp.path)}</span>` : "–"], ["Last page view", `<span>${s.last ? esc(ago(s.last)) : "–"}</span>`]],
       });
     };

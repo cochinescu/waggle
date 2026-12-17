@@ -51,3 +51,17 @@ test("the hero chart draws its end dot for a single point", () => {
   assert.deepEqual(dots([3, 5], { partial: true }), [760]);
   assert.deepEqual(dots(Array(24).fill(0), { upto: 0, now: 0.5, partial: true }), [0]); // 00:00–00:59 today: the dot sits on the first hour
 });
+
+test("the Sites view keeps every day of a running month and greys the days still to come", () => {
+  const fn = (name) => { const i = src.indexOf(`  function ${name}(`); assert.ok(i >= 0, `app.js.txt has no function ${name}`); return src.slice(i, src.indexOf("\n  }\n", i) + 4); };
+  const run = (r, day = false) => runInNewContext([line("const nice = "), days, fn("bars"), "const ds = [];", span("for (let d = r.first;", "const bo = ")].join("\n")
+    + `\nconst svg = bars(ds.map(() => 5), "red", bo);\n({ n: ds.length, axis: axis.join(" | "), on: (svg.match(/class="data"/g) || []).length })`, { r, day, nowH: 9 });
+  const month = (today) => run({ kind: "month", first: "2026-12-01", last: "2026-12-31", today, includesNow: true });
+  assert.deepEqual({ ...month("2026-12-01") }, { n: 31, axis: "1 Dec | 16 Dec | 31 Dec", on: 1 }); // was 1 slot 384 wide, axis “1 Dec | 1 Dec | Today”
+  assert.deepEqual({ ...month("2026-12-02") }, { n: 31, axis: "1 Dec | 16 Dec | 31 Dec", on: 2 });
+  assert.deepEqual({ ...month("2026-12-17") }, { n: 31, axis: "1 Dec | 16 Dec | 31 Dec", on: 17 });
+  assert.deepEqual({ ...month("2026-12-31") }, { n: 31, axis: "1 Dec | 16 Dec | Today", on: 31 }); // “Today” only under the slot that is today
+  assert.deepEqual({ ...run({ kind: "7d", first: "2026-12-11", last: "2026-12-17", today: "2026-12-17", includesNow: true }) }, { n: 7, axis: "11 Dec | 14 Dec | Today", on: 7 });
+  assert.deepEqual({ ...run({ kind: "month", first: "2026-11-01", last: "2026-11-30", today: "2026-11-30", includesNow: false }) }, { n: 30, axis: "1 Nov | 16 Nov | 30 Nov", on: 30 });
+  assert.equal(run({ kind: "day", first: "2026-12-17", last: "2026-12-17", today: "2026-12-17", includesNow: true }, true).axis, "00:00 | 12:00 | 24:00");
+});
