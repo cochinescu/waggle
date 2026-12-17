@@ -352,3 +352,13 @@ test("verify: a source's query and fragment are ignored, as a browser ignores th
   assert.equal(cspAllows(cspOf(`script-src ${o}/other.js?w.js`), "script-src", o), false); // the path still has to match
   assert.equal(cspAllows(cspOf(`connect-src ${o}/w.js?/v`), "connect-src", o), false);
 });
+
+test("verify prints what blocks the line and the directive to change", async () => {
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.deepEqual(await cspStep(`script-src ${o}`), ["ok", ""]);
+  assert.deepEqual(await cspStep(`script-src 'self'`), ["csp-script", `✗ example.com: its Content-Security-Policy blocks the script. Add ${o} to script-src.`]);
+  assert.deepEqual(await cspStep(`script-src ${o}; script-src-elem 'self'`), ["csp-script", `✗ example.com: its Content-Security-Policy blocks the script. Add ${o} to script-src-elem.`]);
+  assert.deepEqual(await cspStep(`script-src ${o}; connect-src 'self'`), ["csp-connect", `✗ example.com: its Content-Security-Policy blocks the beacon. Add ${o} to connect-src.`]);
+  assert.deepEqual(await cspStep(`script-src ${o}/other.js`), ["csp-script", `✗ example.com: its Content-Security-Policy blocks the script. Its script-src names ${o} with a port or path that leaves out /w.js: list ${o} there without one.`]);
+  assert.deepEqual(await cspStep(`connect-src ${o}/w.js`), ["csp-connect", `✗ example.com: its Content-Security-Policy blocks the beacon. Its connect-src names ${o} with a port or path that leaves out /v: list ${o} there without one.`]);
+});
