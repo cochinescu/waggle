@@ -53,7 +53,7 @@ Two Workers in your account: a public **collector** that the snippet on your sit
 
 - **People:** a person counts once a day per site. No cookie: a hash of a random daily salt, the IP, the browser and the site. The salt is deleted after about two days, so the hash can’t be reversed or linked across days or sites.
 - **Visits:** arriving from somewhere else (or directly). Moving between pages of your site, reloads and back/forward are page views, not visits.
-- **Page views:** every page shown. Bots, crawlers, link previews and headless browsers are left out.
+- **Page views:** every page shown. Bots, crawlers, link previews and headless browsers are left out, and so is a browser that blocks storage for your site (the snippet can’t read the opt-out there, so it sends nothing).
 - **Single-page apps** count full page loads only: page changes made without a reload (client-side routing) aren’t counted yet.
 - **Busy days:** when a site gets a lot of traffic, Cloudflare keeps a sample of page views and weights the totals back up. Visits and page views stay accurate; people and the list of single page views become estimates, and the console says “about” when that happens (a change between two estimates gets a ~). People also say “about” for a day some views arrived without a people count (the daily salt wasn’t ready, or the settings store was unreachable); the views still count.
 - **Days** are counted on the day a view arrived, in your timezone then. Changing the timezone applies from that day on; days already counted keep theirs.
@@ -71,7 +71,7 @@ Open **Settings** in the console’s dock to add or remove sites, choose whether
 Ask questions about your numbers in plain words: “Why is the blog ahead today?”, “Where did yesterday’s visits come from?”. Press ⌘K on macOS or Ctrl+K elsewhere (or the Ask button beside the dock) and a side chat opens with the page still visible: your question on the right, a short answer on the left with your sites linked, a small chart under it when one helps, and two follow-ups to tap.
 
 - **Off by default.** Switch it on in Settings → Ask AI. While it’s off there’s no button, no shortcut, and the console refuses questions. Switching it off takes effect within about a minute (Cloudflare’s settings store takes that long to reach every edge).
-- **Where your data goes:** the question and the numbers on your screen go to Workers AI inside your own Cloudflare account. When a question names a site, a source or a page, Waggle also looks up the matching page views from the last 30 days (paths and sources reduced to plain characters first). Nothing leaves Cloudflare.
+- **Where your data goes:** the question and the numbers on your screen go to Workers AI inside your own Cloudflare account. When a question names a site, a source or a page, Waggle also looks up the matching page views from the last 30 days and daily totals for the last 92 (paths and sources reduced to plain characters first). Nothing leaves Cloudflare.
 - **Cost:** free up to Cloudflare’s daily Workers AI allowance. Waggle caps Ask at about 100 questions a day, counted in your settings store (one write per question). The cap is approximate, since the store syncs across Cloudflare’s edge within about a minute, but it fails closed: if the count can’t be written, no answer. Health shows today’s count. Each question counts as 3 of the console’s 60 reads an hour and uses up to three of the 10,000 free daily Analytics reads.
 - **Installs from before Ask** need `npm run deploy` once to add the AI binding; Settings says so if it’s missing.
 
