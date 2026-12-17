@@ -60,7 +60,7 @@ function tokenPart(p) {
 export function idLike(seg) {
   const d = decode(String(seg || ""));
   if (!d) return false;
-  if (d.includes("@")) return true; // email addresses in invite or unsubscribe links
+  if (d.lastIndexOf("@") > 0) return true; // email addresses in invite or unsubscribe links; /@handle and /@scope/pkg are names
   if (UUID.test(d)) return true;
   if (/^\+?\d{7,}$/.test(d)) return true; // a long number on its own (order ids, phone numbers); /2026 and /12345 stay
   // A long lowercase run with digits and no separator (/invite/abcdefghijklmnop123456aa): a code, not a slug.

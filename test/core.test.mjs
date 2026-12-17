@@ -366,3 +366,11 @@ test("day and wall-clock formatters are reused per timezone and bounded", async 
   assert.equal(dayOf(time, zone), expected);
   assert.equal(calls.mock.callCount(), before + 1);
 });
+
+test("a path part with @ is collapsed when it holds an address; handles and package scopes are names", () => {
+  const cases = [
+    ["/@alice", "/@alice"], ["/@alice/my-first-post", "/@alice/my-first-post"], ["/package/@babel/core", "/package/@babel/core"], ["/users/@me/settings", "/users/@me/settings"], // were /*, /*/my-first-post, /package/*/core, /users/*/settings
+    ["/u/jane@example.com", "/u/*"], ["/unsubscribe/jane%40example.com", "/unsubscribe/*"], ["/invite/jane@localhost", "/invite/*"], ["/@alice@mastodon.social", "/*"],
+  ];
+  for (const [p, want] of cases) assert.equal(cleanPath(p), want, p);
+});
