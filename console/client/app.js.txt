@@ -121,6 +121,10 @@
   // People are an estimate when the range was sampled or some views had no people hash (peopleEst);
   // older responses only carry `sampled`.
   const pEst = (v) => (v.peopleEst != null ? v.peopleEst : v.sampled);
+  // A site that has never counted: nothing in the range, no last visit, nothing in the 14 days the daily read covers.
+  const neverSeen = (s) => s.views === 0 && !s.last && !Object.values(s.series || {}).some((d) => d.views || d.visits);
+  // A range label inside a sentence: “today”, “last 7 days”, but dates keep their capitals (“10 Dec”, “October 2026”).
+  const lowLabel = (l) => (/^\d/.test(l) || /\d{4}$/.test(l) ? l : l.toLowerCase());
   const pEstWhy = (v) => (v.sampled ? "About: a sampled range" : "About: some views have no people count");
   const kpi = (l, big, note, viz = "", dl = "") => `<div class="card kpi rv"><div class="lab">${l}</div><div class="bigrow"><div class="big">${big}</div>${dl}</div><div class="note">${note}</div>${viz}</div>`;
 
@@ -540,7 +544,7 @@
       <div class="legend"><span><i></i>Visits${multi ? ", all sites" : ""}</span>${day && v.hours && yHourly && yHourly.some((x) => x) ? `<span><i class="d"></i>${r.includesNow ? "Yesterday" : "Day before"}</span>` : ""}<span id="deploy-key" hidden><i class="p"></i>Deploys</span>${notesBtn}</div><p id="deploy-note" class="built" hidden></p></div>`;
 
     const ct = (v.boards && v.boards.countries) || null;
-    const mapCard = `<section class="card mapcard rv"><div class="m"><div class="hd2">Where visits come from<span>${ct ? ct.filter((x) => x.key).length : 0} ${ct && ct.filter((x) => x.key).length === 1 ? "country" : "countries"} · ${esc(rlab.toLowerCase())}</span></div><svg id="worldmap-slot"></svg></div>${board("Countries", esc(rlab), ct ? rows(ct.map((x) => [x.key, x.visits]), { c: "var(--sec)", pre: (k) => flag(k), lab: (k) => esc(ctry(k)), max: 7, whole: tot ?? 0, click: (x) => vlink({ fc: x[0] || "XX" }) }) : `<p class="empty">Couldn’t load this just now.</p>`)}</section>`;
+    const mapCard = `<section class="card mapcard rv"><div class="m"><div class="hd2">Where visits come from<span>${ct ? ct.filter((x) => x.key).length : 0} ${ct && ct.filter((x) => x.key).length === 1 ? "country" : "countries"} · ${esc(lowLabel(rlab))}</span></div><svg id="worldmap-slot"></svg></div>${board("Countries", esc(rlab), ct ? rows(ct.map((x) => [x.key, x.visits]), { c: "var(--sec)", pre: (k) => flag(k), lab: (k) => esc(ctry(k)), max: 7, whole: tot ?? 0, click: (x) => vlink({ fc: x[0] || "XX" }) }) : `<p class="empty">Couldn’t load this just now.</p>`)}</section>`;
     const B = v.boards || {};
     for (const s of per) { const m = s.series || {}; if (Object.keys(m).length > 1) SPKH[s.site] = m; } // light reads carry today only
     const wk = Array.from({ length: 7 }, (_, i) => dayAdd(r.last, i - 6)).filter((d) => S.some((x) => x.d === d)); // the 7 days up to the range's last
@@ -553,7 +557,7 @@
 
     const table = latestTable(v, multi, 8);
 
-    const waiting = r.includesNow ? (v.sites || []).filter((s) => s.views === 0) : [];
+    const waiting = r.includesNow ? (v.sites || []).filter(neverSeen) : [];
     const waitCards = waiting.slice(0, 2).map((s) => waitCard(s, v)).join("");
     const ek = emptyKind(v);
     if (ek === "fresh" || ek === "range") return emptyScreen(ek, v);
@@ -608,7 +612,7 @@
     const me = (v.sites || []).find((x) => x.site === z);
     const wait = r.includesNow && me && me.views === 0 && !Object.values(me.series || {}).some((d) => d.views) ? `<div class="mt0">${waitCard(me, v)}</div>` : "";
     return `${wait}<div class="bhead"><div><h1>${mark(z, "lg")}How ${esc(z)} is doing ${dayWord}</h1>
-      <p class="built">Built from ${fmt(tot)} ${tot === 1 ? "visit" : "visits"} · <a href="https://${esc(z)}" target="_blank" rel="noopener">${esc(z)}</a> · ${esc(rlab.toLowerCase())} · ${esc(clock(v.at, tz))}</p></div></div>
+      <p class="built">Built from ${fmt(tot)} ${tot === 1 ? "visit" : "visits"} · <a href="https://${esc(z)}" target="_blank" rel="noopener">${esc(z)}</a> · ${esc(lowLabel(rlab))} · ${esc(clock(v.at, tz))}</p></div></div>
     <section class="grid4">
       ${kpi("People", fmt(ppl), `${pEst(v) ? "About · " : ""}${fmt(tot)} ${tot === 1 ? "visit" : "visits"} · ${esc(rlab)}`)}
       ${kpi("Page views", fmt(pv), tot ? (pv / tot).toFixed(1) + " per visit" : "–")}
@@ -696,7 +700,7 @@
       <button class="addf" id="addf" type="button" aria-haspopup="menu" aria-expanded="false" title="Filter (F)"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2.5v7M2.5 6h7" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>Filter</button>${ks.length > 1 ? `<a class="addf" id="fclear" href="${esc(vlink({}))}" data-nav>Clear all</a>` : ""}</div>`;
   }
   function visitsView(v) {
-    const r = v.range, tz = v.timezone, V = v.visits, hasF = activeF().length > 0, rl = r.label.toLowerCase();
+    const r = v.range, tz = v.timezone, V = v.visits, hasF = activeF().length > 0, rl = lowLabel(r.label);
     const fromFunnel = !!q.fdrop;
     const live = !fromFunnel && r.includesNow && r.kind === "day";
     const by = V.by, rs = V.rows || [];
@@ -957,7 +961,7 @@
         facts: [["People", `<span>${s.sampled || s.peopleGap ? "about " : ""}${fmt(s.people)}</span>`], ["Page views", `<span>${fmt(s.views)}</span>`], ["Top page", tp ? `<span>${esc(tp.path)}</span>` : "–"], ["Last page view", `<span>${s.last ? esc(ago(s.last)) : "–"}</span>`]],
       });
     };
-    const rlow = r.label.toLowerCase();
+    const rlow = lowLabel(r.label);
     if (!v.sites) return `<div class="bhead"><div><h1>Sites</h1><p class="built">Couldn’t read the site totals just now · ${esc(rlow)}</p></div></div>`;
     return `<div class="bhead"><div><h1>Sites</h1><p class="built">${fmt(tot)} visits across ${live.length} of ${all.length} ${all.length === 1 ? "site" : "sites"} · ${esc(rlow)}</p></div></div>
       ${live.length ? `<section class="grid2">${live.map(card).join("")}</section>` : ""}
@@ -975,7 +979,7 @@
     if (v.partAt && v.partAt.total && v.partAt.total !== v.at) return ""; // an old zero standing in never proves an empty range
     if (!r.includesNow) return "range";
     const S = v.sites || [];
-    const never = S.length && Array.isArray(v.series) && S.every((s) => s.views === 0 && !s.last && !Object.values(s.series || {}).some((d) => d.views || d.visits)); // nothing in the 14 days the daily read covers
+    const never = S.length && Array.isArray(v.series) && S.every(neverSeen); // nothing in the 14 days the daily read covers
     // The waiting screen only proves the line works. Your own visit or a test proves it, so from then
     // on the console opens on Home, whose site cards say the visit arrived and wasn't counted.
     const proven = S.some((s) => s.mine > 0 || s.tests > 0) || Object.keys(tested).length > 0;
@@ -1446,7 +1450,7 @@
     last = fActive(req) && usable(cache.get(here)?.v) ? cache.get(here).v : lastGood.get(req); lastHere = last ? here : null;
   }
   let testUntil = 0; // after "Send a test visit", quick checks run for 3 minutes even outside the waiting window
-  const waitingNow = () => last && last.range.includesNow && last.sites && last.sites.some((s) => s.views === 0) && (Date.now() - opened < WAIT_WINDOW || Date.now() < testUntil);
+  const waitingNow = () => last && last.range.includesNow && last.sites && last.sites.some(neverSeen) && (Date.now() - opened < WAIT_WINDOW || Date.now() < testUntil);
 
   async function load(kind) {
     if (q.v === "settings") { if (kind !== "light") loadSettings(); return; } // no stats on this screen
@@ -1709,7 +1713,7 @@
     for (const el of document.querySelectorAll("#hbox [data-c]")) el.style.background = el.dataset.c;
   }
   const msg = (where) => (SETMSG && SETMSG.where === where ? `<p class="smsg${SETMSG.bad ? " bad" : ""}" role="status">${esc(SETMSG.text)}</p>` : "");
-  const zones = (() => { let z = []; try { z = Intl.supportedValuesOf("timeZone"); } catch {} return z; })();
+  const zones = (() => { let z = []; try { z = Intl.supportedValuesOf("timeZone"); } catch {} return z.includes("UTC") ? z : ["UTC", ...z]; })(); // the browser's list has no UTC, Waggle's default
   function addForm(where, label = "Add site") {
     return `<form class="sadd" data-add="${where}"><input class="field" name="site" placeholder="Add a site, like blog.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" aria-label="Site address"${SETBUSY ? " disabled" : ""}><button class="btn" type="submit"${SETBUSY ? " disabled" : ""}>${label}</button></form>`;
   }
