@@ -306,3 +306,22 @@ test("Ask still opens in a tab loaded before fSel was passed in", async () => {
   const fSel = runInNewContext("(" + def + ")", { page: { query: { fp: "/pricing,/docs", fr: "" } } });
   assert.deepEqual([...fSel("fp")], ["/pricing,/docs"]); assert.deepEqual([...fSel("fr")], []); // one value, as before the list was split: no throw
 });
+
+test("a path after any punctuation is a page; only a slash after a letter or digit is not", async () => {
+  assert.deepEqual(askPaths("Compare /pricing,/docs"), ["/pricing", "/docs"]);
+  assert.deepEqual(askPaths("How is `/pricing` doing?"), ["/pricing"]);
+  assert.deepEqual(askPaths("visits to [/pricing]"), ["/pricing"]);
+  assert.deepEqual(askPaths("page:/pricing visits"), ["/pricing"]);
+  assert.deepEqual(askPaths("/pricing→/signup drop"), ["/pricing", "/signup"]);
+  assert.deepEqual(askPaths("mobile/desktop split on 11/30"), []); // still not pages
+  // a punycode TLD is a hostname too (shared/config.js accepts it)
+  assert.deepEqual(askScope("how is https://example.xn--p1ai/pricing", ["example.xn--p1ai"]), { sites: ["example.xn--p1ai"], paths: ["/pricing"], refs: [] });
+  // the site match reads paths by the same rule: “blog/pricing” is the blog, and no page
+  assert.deepEqual(askScope("How did blog/pricing do today?", SITES), { sites: ["blog.example.com"], paths: [], refs: [] });
+  assert.deepEqual(matchSites("mobile/docs split", SITES), ["docs.example.org"]);
+  // a backticked path gets its own lookup, not the scope of an earlier question
+  const calls = [];
+  const env = { DEMO: (name, p) => { calls.push([name, p]); return name === "askRefs" ? [] : name === "askDays" ? [{ d: "2026-12-01", views: 2, visits: 1 }] : []; } };
+  const out = await askLookup(env, "How is `/pricing` doing?", cfg(), new Date("2026-12-02T12:00:00Z"), { prevs: ["how is the blog"] });
+  assert.match(out, /^LOOKUP \(filter: page \/pricing;/); // was null, or the blog’s scope with prevs
+});

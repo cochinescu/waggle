@@ -72,11 +72,15 @@ export function siteTokens(sites) {
   const n = new Map(); for (const [x] of pairs) n.set(x, (n.get(x) || 0) + 1);
   return pairs.filter(([x]) => n.get(x) === 1).sort((a, b) => b[0].length - a[0].length || a[0].localeCompare(b[0]));
 }
+// Where a page path starts: not after a letter or digit (the slash in mobile/desktop or 11/30 is not one),
+// unless that is a hostname's TLD (example.com/pricing, example.xn--p1ai/pricing). Any other character
+// may come before it (“/pricing,/docs”, `/pricing`, [/pricing], page:/pricing).
+const PATH_AT = String.raw`(?:(?<![a-z0-9])|(?<=\.(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})))`;
 // → the configured sites the question names, and the question without those names. Longest names first,
 // and a matched name is taken out, so “blog.example.com” never also counts as example.com. A name is a
 // whole word, however it is punctuated (blog.example.com, blog example): “chat” is not found in chatgpt.
 export function siteScope(q, sites) {
-  let qc = String(q).toLowerCase().replace(/\/[a-z0-9/_.-]*/g, " "); // a page path (/docs) is never a site name
+  let qc = String(q).toLowerCase().replace(new RegExp(PATH_AT + "\\/[a-z0-9/_.-]*", "g"), " "); // a page path (/docs) is never a site name
   const out = [];
   for (const [tok, site] of siteTokens(sites)) {
     if (out.includes(site)) continue;
@@ -94,8 +98,7 @@ const ORDER = /\b(ignore|disregard|forget|instruction|instructions|prompt|system
 export const wordy = (v) => { const raw = String(v || ""); if (!/\s|%20|\+/i.test(raw)) return false; const w = raw.toLowerCase().replace(/%20|\+/g, " ").split(/\s+/).filter(Boolean); return w.length >= 3 && w.some((x) => ORDER.test(x.replace(/[^a-z]/g, ""))); };
 export const safe = (v, n) => (wordy(v) ? "(label)" : String(v || "").replace(/[^A-Za-z0-9/_.*-]/g, "").slice(0, n));
 // Page prefixes named in the question (“/pricing”), at most three.
-// A path starts a word or follows a hostname: the slash in mobile/desktop or 11/30 is not one.
-export const askPaths = (q) => [...new Set(String(q).match(/(?<=^|[\s("'“‘]|\.[a-z]{2,24})\/[A-Za-z0-9/_.-]{2,60}/gi) || [])].slice(0, 3);
+export const askPaths = (q) => [...new Set(String(q).match(new RegExp(PATH_AT + "\\/[A-Za-z0-9/_.-]{2,60}", "gi")) || [])].slice(0, 3);
 // Referrer hosts seen in the data that the question names (a label of 4+ letters, not a generic word).
 const qwords = (q) => new Set(String(q).toLowerCase().match(/[a-z][a-z0-9-]{3,}/g) || []);
 export const wantRefs = (q) => [...qwords(q)].some((w) => !SKIP.has(w));
