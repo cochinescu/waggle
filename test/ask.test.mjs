@@ -264,3 +264,23 @@ test("lookup sampling: a sampled today does not label yesterday's rows a sample"
   assert.match(await askLookup(env, "How did blog /pricing do today?", cfg(), now), /rows below are a sample/);
   assert.match(await askLookup(env, "blog /pricing today vs yesterday?", cfg(), now), /rows below are a sample/);
 });
+
+test("a site name is a whole word, and a word that named a site is not also a source", () => {
+  const two = ["example.com", "chat.example.com"];
+  assert.deepEqual(matchSites("How many visits came from chatgpt today?", two), []); // was chat.example.com
+  assert.deepEqual(matchSites("how is chat doing", two), ["chat.example.com"]);
+  assert.deepEqual(matchSites("Did the email campaign work?", ["example.com", "mail.example.com"]), []);
+  assert.deepEqual(matchSites("How many page views today?", ["example.com", "view.example.com"]), []);
+  assert.deepEqual(matchSites("Blog.Example.com vs example.com, and the shop", SITES).sort(), ["blog.example.com", "example.com", "shop.example.net"]);
+  assert.deepEqual(matchSites("how is blog example doing", SITES), ["blog.example.com"]);
+  // “the blog” is a site here: it is not read as the referrer blog.example.com too (site AND source = nothing)
+  const seen = ["blog.example.com", "example.com", "reddit.com", "chatgpt.com"];
+  assert.deepEqual(askScope("Why is the blog ahead today?", SITES, seen), { sites: ["blog.example.com"], paths: [], refs: [] });
+  assert.deepEqual(askScope("How many visits did example.com get from reddit?", SITES, seen), { sites: ["example.com"], paths: [], refs: ["reddit.com"] });
+  assert.deepEqual(askScope("visits from chatgpt", two, seen), { sites: [], paths: [], refs: ["chatgpt.com"] });
+});
+
+test("a slash inside a word or a date is not a page path", () => {
+  assert.deepEqual(askPaths("mobile/desktop split on 11/30 and/or 12/01"), []); // was /desktop, /30, /or
+  assert.deepEqual(askPaths("how is /pricing, (/docs/setup) and example.com/blog doing"), ["/pricing", "/docs/setup", "/blog"]);
+});
