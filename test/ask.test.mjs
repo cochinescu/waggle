@@ -351,3 +351,21 @@ test("every name of a matched site is taken out, so none of them is read as a so
   assert.deepEqual(askScope("How is alpha.com (Alpha) doing?", AB, seen), { sites: ["alpha.com"], paths: [], refs: [] }); // was refs [alpha.com]
   assert.deepEqual(askScope("How is the blog, blog.example.com, doing?", SITES, ["blog.example.com"]), { sites: ["blog.example.com"], paths: [], refs: [] });
 });
+
+test("of two sites named, the one after “from” is also the source", async () => {
+  const AB = ["alpha.com", "bravo.com"], seen = ["alpha.com", "reddit.com"];
+  assert.deepEqual(askScope("How many visits did bravo.com get from alpha.com?", AB, seen), { sites: ["alpha.com", "bravo.com"], paths: [], refs: ["alpha.com"] }); // was no source: both sites' whole traffic
+  assert.deepEqual(askScope("bravo.com visits via alpha?", AB, seen).refs, ["alpha.com"]);
+  assert.deepEqual(askScope("bravo.com visits referred by alpha.com", AB, seen).refs, ["alpha.com"]);
+  assert.deepEqual(askScope("bravo.com visits from alpha.com", AB, ["reddit.com"]).refs, []); // only a source seen in the data
+  // one site after “from” is the site, never also its own source
+  assert.deepEqual(askScope("How many visits came from the blog?", SITES, ["blog.example.com"]), { sites: ["blog.example.com"], paths: [], refs: [] });
+  // without a source word both are sites (the trade-off of #6): no source filter
+  assert.deepEqual(askScope("visits the blog sent to example.com", SITES, ["blog.example.com", "example.com"]).refs, []);
+  const lk = async (sites, seenR, q) => {
+    const env = { DEMO: (name) => (name === "askRefs" ? seenR.map((r) => ({ r, views: 9 })) : name === "askDays" ? [{ d: "2026-12-01", views: 2, visits: 1 }] : []) };
+    return (await askLookup(env, q, cfg({ sites }), new Date("2026-12-02T12:00:00Z"))).split("\n")[0];
+  };
+  assert.match(await lk(AB, seen, "How many visits did bravo.com get from alpha.com?"), /filter: site alpha\.com or bravo\.com; source alpha\.com;/);
+  assert.match(await lk(["example.com", "blog.example.com"], ["blog.example.com", "example.org", "example.com"], "How many visits did example.com get from the blog?"), /filter: site example\.com or blog\.example\.com; source blog\.example\.com;/);
+});

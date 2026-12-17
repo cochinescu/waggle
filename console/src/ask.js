@@ -83,13 +83,18 @@ const PATH_AT = String.raw`(?:(?<![a-z0-9])|(?<=\.(?:[a-z]{2,63}|xn--[a-z0-9-]{1
 export function siteScope(q, sites) {
   let qc = String(q).toLowerCase().replace(new RegExp(PATH_AT + "\\/[a-z0-9/_.-]*", "g"), " ") // a page path (/docs) is never a site name
     .replace(/(?<![a-z0-9.-])www\./g, "");
-  const out = [];
+  const out = [], src = [];
   for (const [tok, site] of siteTokens(sites)) { // every name of a matched site is cut, not only the first found
-    const cut = qc.replace(new RegExp("(?<![a-z0-9]|[a-z0-9]\\.)" + tok.split("").join("[^a-z0-9]*") + "(?![a-z0-9]|\\.[a-z0-9])", "g"), " ");
+    const cut = qc.replace(new RegExp("(?<![a-z0-9]|[a-z0-9]\\.)" + tok.split("").join("[^a-z0-9]*") + "(?![a-z0-9]|\\.[a-z0-9])", "g"), (m, at, all) => {
+      if (FROM.test(all.slice(0, at)) && !src.includes(site)) src.push(site);
+      return " ";
+    });
     if (cut !== qc) { if (!out.includes(site)) out.push(site); qc = cut; }
   }
-  return [out, qc];
+  return [out, qc, src];
 }
+// A site named right after a source word (“from alpha.com”, “via the blog”, “referred by alpha”).
+const FROM = /\b(?:from|via|referred by)\s+(?:the\s+)?$/;
 export const matchSites = (q, sites) => siteScope(q, sites)[0];
 // Stored strings come from visitors (paths, referrers, utm labels): only short tokens of safe characters
 // reach the model, and a token that reads like a run of instruction words is dropped altogether.
@@ -132,7 +137,13 @@ const pasted = (text, all) => String(text).replace(/(^|[\s(\[<"'“‘`])https?:
   return gap + (site ? site + path : "");
 });
 // Sources are read from the question without the site names: “the blog” is the site, not also the referrer blog.example.com.
-export function askScope(text, all, seen) { const t = pasted(text, all), [sites, rest] = siteScope(t, all); return { sites, paths: askPaths(t), refs: seen ? askRefs(rest, seen) : [] }; }
+// Of two or more sites named, one right after “from” (or via, referred by) is also the source, when the data
+// has it as one: “bravo.com from alpha.com”. A single site after “from” is the site only.
+export function askScope(text, all, seen) {
+  const t = pasted(text, all), [sites, rest, src] = siteScope(t, all);
+  const from = seen && sites.length > 1 ? src.filter((s) => seen.map(String).includes(s)) : [];
+  return { sites, paths: askPaths(t), refs: seen ? [...new Set([...from, ...askRefs(rest, seen)])].slice(0, 5) : [] };
+}
 const scoped = (x) => !!(x.sites.length || x.paths.length || x.refs.length);
 // o.site = the site page the question was asked on (scopes the lookup when the question names no site);
 // o.prevs = earlier questions, newest first. A question that names a site, page or source uses only its
