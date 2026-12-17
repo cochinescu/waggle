@@ -370,3 +370,13 @@ test("a dated row from the comparison period doesn't stop a linked pair being or
   const offered = funnelSuggestions(funnelRows(rows, [{ d: "2026-11-30", event: "signup", age: 0, n: 1 }], x, "2026-12-10"));
   assert.deepEqual(offered.map((s) => [s.name, s.counts]), [["signup → checkout", [3, 3]]]);
 });
+
+test("an event sent both per person and dated in the period keeps its plain order", () => {
+  const d = "2026-12-02", at = (off, person, key) => ({ t: Date.parse(d) + off, d, person, path: "/x", event: key, visit: "", country: "GB", device: "desktop" });
+  const rows = ["a", "b", "c"].flatMap((p) => [at(1, p, "signup"), at(2, p, "checkout")]);
+  const tail = [{ d, event: "signup", age: 0, n: 4 }];
+  const names = (r) => funnelSuggestions(funnelRows(r, tail, x, "2026-12-10")).map((s) => [s.name, s.counts]);
+  assert.deepEqual(names(rows), [["signup → checkout", [3, 3]]]); // was no suggestion (checkout → signup [3, 4], dropped)
+  // two checkout-only people: was checkout → signup [5, 4], a cohort count read as people
+  assert.ok(!names([...rows, at(1, "d", "checkout"), at(1, "e", "checkout")]).some(([n]) => n === "checkout → signup"));
+});

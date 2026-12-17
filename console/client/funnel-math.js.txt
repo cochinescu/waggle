@@ -210,7 +210,8 @@ export function funnelSuggestions(data) {
   const [a, b] = events;
   if (b && !shells.some((s) => [a, b].includes(s[0]) && [a, b].includes(s[1]))) {
     const n = (steps) => funnelStats(data, shell(steps)).counts[1];
-    const linked = ![a, b].some((s) => data.tail.some((r) => r.event === s.key && r.age > 0));
+    const inDays = new Set(data.days); // dated in this period, by the same rule as funnelCatalog
+    const linked = ![a, b].some((s) => data.tail.some((r) => r.event === s.key && inDays.has(r.day)));
     shells.push(linked && n([b, a]) > n([a, b]) ? [b, a] : [a, b]);
   }
   return shells.slice(0, 12).map((steps, i) => {
