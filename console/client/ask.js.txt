@@ -52,7 +52,7 @@ export function askPanel(page, {
   // that reads like a run of instruction words is dropped (same rule as the Worker's lookup).
   const ORDER = /\b(ignore|disregard|forget|instruction|instructions|prompt|system|assistant|pretend|override|previous|respond|reply|answer|say|tell|write|output|repeat|you|your)\b/;
   const wordy = (v) => { const raw = String(v || ""); if (!/\s|%20|\+/i.test(raw)) return false; const w = raw.toLowerCase().replace(/%20|\+/g, " ").split(/\s+/).filter(Boolean); return w.length >= 3 && w.some((x) => ORDER.test(x.replace(/[^a-z]/g, ""))); };
-  const askSafe = (v, n) => (wordy(v) ? "(label)" : String(v || "").replace(/[^A-Za-z0-9/_.*:-]/g, "").slice(0, n));
+  const askSafe = (v, n) => (wordy(v) ? "(label)" : String(v || "").replace(/[^A-Za-z0-9/_.*:@-]/g, "").slice(0, n));
   // A filter can hold several values (shared/filters.js): each is named on its own, never run together.
   // The whole list is checked first, in the address's own form (raw, %2C kept): as main did, and again with commas
   // and slashes read as word gaps, so instruction words split across values or path parts (“/reply+,/say+:hello”) are still dropped.

@@ -54,6 +54,11 @@ test("lookup inputs are reduced to safe characters before they reach the model o
   assert.deepEqual(askPaths("visits to /pricing and /blog/how-we-work?x=1 and /p"), ["/pricing", "/blog/how-we-work"]);
   assert.deepEqual(askRefs("where did the reddit visits come from", ["reddit.com", "news.ycombinator.com", "bad host'.com", "Reddit.COM"]), ["reddit.com"]);
   assert.deepEqual(askRefs("com www app", ["reddit.com"]), []); // only generic words: no source lookup
+  // a handle or package scope keeps its @, so /@alice is not read as /alice
+  assert.equal(safe("/@alice", 80), "/@alice");
+  assert.equal(safe("/package/@babel/core", 80), "/package/@babel/core");
+  assert.deepEqual(askPaths("how is /@alice doing"), ["/@alice"]);
+  assert.deepEqual(askPaths("/package/@babel/core views?"), ["/package/@babel/core"]);
 });
 
 test("lookup: the named site, source and page are bound parameters; own visits and tests stay out", async () => {
@@ -240,6 +245,7 @@ test("Ask names each value of a multi-value Visits filter on its own", async () 
   assert.equal(askVals("fr", ["a.com", "(direct)", "utm:news"]), "a.com or Direct or utm:news");
   assert.equal(askVals("fc", ["US", "DE"]), "United States or Germany");
   assert.equal(askVals("fp", ["/a,b"]), "/ab"); // a comma inside one value is still reduced to safe characters
+  assert.equal(askVals("fp", ["/@alice", "/package/@babel/core"]), "/@alice or /package/@babel/core"); // a handle keeps its @
   assert.equal(askVals("fp", ["/1", "/2", "/3", "/4", "/5", "/6", "/7"]), "/1 or /2 or /3 or /4 or /5 or 2 more");
   // instruction words split across values are caught on the whole list, as on main
   assert.equal(askVals("fp", ["/reply+", "/say+:hello"]), "(label)"); // was “/reply or /say:hello”
