@@ -285,6 +285,7 @@ test("a site name is a whole word, and a word that named a site is not also a so
   assert.deepEqual(matchSites("How many page views today?", ["example.com", "view.example.com"]), []);
   assert.deepEqual(matchSites("Blog.Example.com vs example.com, and the shop", SITES).sort(), ["blog.example.com", "example.com", "shop.example.net"]);
   assert.deepEqual(matchSites("how is blog example doing", SITES), ["blog.example.com"]);
+  assert.deepEqual(matchSites("how are the blogs doing", SITES), []); // a plural is not the name (main matched it)
   // “the blog” is a site here: it is not read as the referrer blog.example.com too (site AND source = nothing)
   const seen = ["blog.example.com", "example.com", "reddit.com", "chatgpt.com"];
   assert.deepEqual(askScope("Why is the blog ahead today?", SITES, seen), { sites: ["blog.example.com"], paths: [], refs: [] });
