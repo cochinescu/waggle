@@ -50,22 +50,25 @@ test("after a light read, Home still waits only for the site that never counted"
 
 // Visits · Today's live check, run as the page runs it, against a feed that answers like the visits query:
 // rows since `since` and up to `until`, newest first, `off` rows skipped, 50 a page.
-async function livePollOver(onScreen, truth, { fail = false } = {}) {
+// `visits` adds to the feed on screen (more, by, seenAt); `now` is the server time a check answers with;
+// `hideOn` hides the tab while that read (1, 2, …) is out, as visibilitychange aborts it.
+async function livePollOver(onScreen, truth, { fail = false, visits = {}, now = "12:01:00", hideOn = 0 } = {}) {
   const i = src.indexOf("  async function livePoll()"), j = src.indexOf("  async function loadMore()");
   const T = (m, s) => `2026-12-17T${m}:${s}.000Z`;
-  const L = { range: { kind: "day", to: "2026-12-17" }, visits: { rows: onScreen.slice(), until: T("12:01", "00") } };
+  const L = { range: { kind: "day", to: "2026-12-17" }, visits: { rows: onScreen.slice(), until: T("12:01", "00"), ...visits } };
   const reads = [];
   const api = async (u) => {
     const p = JSON.parse(u.slice("/api/view".length)); reads.push(p);
+    if (reads.length === hideOn) ctx.document.hidden = true;
     if (fail && reads.length > 1) return { ok: false };
     const rows = truth.filter((x) => x[0] >= p.since && (!p.until || x[0] <= p.until)).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(+p.off || 0).slice(0, 50);
-    return { ok: true, json: async () => ({ visits: { rows, until: p.until || T("12:01", "00") } }) };
+    return { ok: true, json: async () => ({ visits: { rows, until: p.until || `2026-12-17T${now}.000Z` } }) };
   };
   const ctx = { q: {}, last: L, lastHere: "here", dk: () => "here", document: { hidden: false }, reserve: async () => true, isDemo: () => false, api,
     qs: (a, b) => JSON.stringify(b), liveNext: () => {}, render: () => {}, sizes: () => {}, pingMap: () => {}, NEWROWS: new Set(), liveAC: null, AbortController, setTimeout, clearTimeout };
   runInNewContext(line("const rowKey = ") + "\n" + src.slice(i, j) + "\nthis.livePoll = livePoll;", ctx);
   await ctx.livePoll();
-  return { V: L.visits, reads };
+  return { V: L.visits, reads, ctx };
 }
 
 test("the live check marks a gap only when visits may really be missing", async () => {
@@ -90,6 +93,18 @@ test("the live check marks a gap only when visits may really be missing", async 
   // the page under the oldest row can't be read: the gap shows, as before
   r = await livePollOver(shown, [...newer(49), shown[0], late, shown[1]], { fail: true });
   assert.equal(r.V.gapAfter, key(shown[0]));
+});
+
+const at = (ms) => new Date(Date.parse("2026-12-17T11:58:00.000Z") + ms).toISOString(); // server times, ms apart
+const vrow = (t, n) => [t, "a.com", "/v" + n, "", "DE", "desktop", "Safari", 1, "", "navigate"];
+
+test("a quiet live check adds nothing when the feed on screen is cut at 50", async () => {
+  // 60 page views in the two minutes, the newest 50 on screen, the rest left to Load more; the totals count all 60
+  const all = Array.from({ length: 60 }, (_, k) => vrow(at(119e3 - k * 1e3), k)); // 11:59:59 down to 11:59:00
+  const r = await livePollOver(all.slice(0, 50), all, { visits: { more: true, by: [["a.com", "DE", 60, 60]] } });
+  assert.equal(r.V.rows.length, 50); // was 60: the 10 under the screen were taken for new
+  assert.deepEqual(r.V.by, [["a.com", "DE", 60, 60]]); // was 70 visits
+  assert.equal(r.V.gapAfter, undefined);
 });
 
 const fsrc = readFileSync(new URL("../console/client/funnel-views.js.txt", import.meta.url), "utf8");

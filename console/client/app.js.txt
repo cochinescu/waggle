@@ -897,7 +897,11 @@
           clearTimeout(stop2); liveAC = null;
           if (dk(q) !== here || last !== L || document.hidden) return;
         }
-        if (more && more.visits && more.visits.rows) { got = got.concat(more.visits.rows); rush = more.visits.rows.length >= 50; fresh = newOf(got); if (more.visits.sampled) V.sampled = true; }
+        if (more && more.visits && more.visits.rows) {
+          // Under the oldest row on screen is Load more's, not new: when the feed is cut there, the check has joined up.
+          const rs = more.visits.rows, end = V.more ? V.rows[V.rows.length - 1][0] : "", keep = rs.filter((x) => x[0] >= end);
+          got = got.concat(keep); rush = rs.length >= 50 && keep.length === rs.length; fresh = newOf(got); if (more.visits.sampled) V.sampled = true;
+        }
       }
       if (fresh.length) {
         V.rows = fresh.concat(V.rows).sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0));
