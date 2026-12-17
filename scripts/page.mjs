@@ -398,6 +398,7 @@ function askHTML(a) {
   }
   if (a.kind === "tz") {
     let zones = []; try { zones = Intl.supportedValuesOf("timeZone"); } catch {}
+    if (!zones.includes("UTC")) zones.unshift("UTC"); // the browser's list has no UTC
     if (!zones.includes(a.def)) zones.unshift(a.def || "UTC");
     return '<div class="q" data-q="' + esc(a.id) + '"><h3>Your timezone</h3><p class="hint" style="margin:0 0 8px">Days start at midnight here.</p><div class="qrow" style="margin-top:0"><select class="field" data-val>' + zones.map((z) => '<option' + (z === a.def ? " selected" : "") + '>' + esc(z) + '</option>').join("") + '</select><button class="btn pri" data-go="val">Continue</button></div></div>';
   }
