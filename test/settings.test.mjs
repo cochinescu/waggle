@@ -286,6 +286,25 @@ test("salts: each day's salt has one value for its whole life, across a timezone
   assert.equal(ends.get("salt:2026-12-04"), Date.parse("2026-12-05T09:07:00Z")); // an hour or two after that day ended there (08:00)
 });
 
+test("salts: a timezone change made after that day's salt ran out splits the day (the limit salt.js names)", async () => {
+  const { ensureSalts } = await import("../shared/salt.js");
+  for (const [change, gap] of [["2026-12-05T00:30:00Z", false], ["2026-12-05T02:10:00Z", true]]) {
+    let now; const m = new Map(), values = new Map();
+    const live = (k) => { const e = m.get(k); if (e && e.exp <= now) m.delete(k); return m.get(k); };
+    const SALT = {
+      get: async (k) => (live(k) ? live(k).v : null),
+      put: async (k, v, o) => { m.set(k, { v, exp: o.expiration ? o.expiration * 1000 : now + o.expirationTtl * 1000 }); values.set(k, new Set([...(values.get(k) || []), v])); },
+      list: async ({ prefix }) => ({ keys: [...m.keys()].filter((k) => k.startsWith(prefix) && live(k)).map((k) => ({ name: k, expiration: Math.floor(m.get(k).exp / 1000) })) }),
+    };
+    const tzAt = (t) => (t < Date.parse(change) ? "Europe/London" : "America/Los_Angeles");
+    for (let t = Date.parse("2026-12-03T00:07:00Z"); t < Date.parse("2026-12-05T06:00:00Z"); t += 3600e3) {
+      if (gap && t === Date.parse("2026-12-05T03:07:00Z")) { now = Date.parse("2026-12-05T02:30:00Z"); assert.equal(await SALT.get("salt:2026-12-04"), null, change); } // the 4th again in LA, its salt gone since 01:07
+      await ensureSalts({ SALT }, tzAt(t), (now = t));
+    }
+    assert.equal(values.get("salt:2026-12-04").size, 2, change); // made again for the rest of the 4th in LA
+  }
+});
+
 test("salts: keeping today's salt never stops the cron making today's and tomorrow's", async () => {
   const { ensureSalts } = await import("../shared/salt.js");
   const t = Date.parse("2026-12-04T21:07:00Z"), tz = "America/Los_Angeles"; // the 4th there, until 08:00 UTC

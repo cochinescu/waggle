@@ -47,6 +47,9 @@ export async function person(env, ip, ua, site, day, now = Date.now()) {
 // moment: after a change to a timezone further west it ran out mid-day and was made again, so warm
 // isolates (old value) and cold ones (new value) counted one person twice. It is kept, same value,
 // until an hour or two after today ends. A read that fails leaves it for the next hour.
+// A change made once today's salt has already run out comes too late (London to Los Angeles after
+// 01:07 UTC, say): the next hourly run makes that day's salt again, views until then have no people
+// hash (the console says “about”), and a visitor seen before and after the change counts twice that day.
 async function keepToday(env, tz, now) {
   const today = dayOf(new Date(now), tz), k = "salt:" + today;
   const key = ((await env.SALT.list({ prefix: k })).keys || []).find((x) => x.name === k);
