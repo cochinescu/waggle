@@ -86,7 +86,7 @@ Find where each site's `<head>` lives. Ask where the site's code is if it isn't 
 
 Show the one-line diff per site and get a yes, then make the edit. Then ask separately before you deploy or publish it, saying how (the repo's usual deploy, a push that triggers one); ask how if unsure. Never push or deploy on the yes to the edit alone. The line counts full page loads; in a single-page app, page changes made without a reload aren't counted yet, so say so if the site is one. If the site has a Content-Security-Policy, the collector's address goes in its `script-src` and `connect-src` too (`npm run verify` says when it's missing).
 
-Pages whose address holds something private Waggle can't recognise (an invite code like `/invite/a8kz2q`, a customer name), the page can send a route template instead of its real path: `<script defer referrerpolicy="no-referrer" data-waggle-path="/invite/:code" src="…/w.js"></script>` on that page's line, or `data-waggle-path` on its `<html>`, or `window.waggle = { path: "/invite/:code" }` before the line. Offer it when you see such routes; it's the person's call.
+Pages whose address holds something private Waggle can't recognise (an invite word like `/invite/sunflower`, a customer name), the page can send a route template instead of its real path: `<script defer referrerpolicy="no-referrer" data-waggle-path="/invite/:code" src="…/w.js"></script>` on that page's line, or `data-waggle-path` on its `<html>`, or `window.waggle = { path: "/invite/:code" }` before the line. Offer it when you see such routes; it's the person's call.
 
 Then check it's live:
 
