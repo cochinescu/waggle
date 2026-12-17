@@ -462,7 +462,7 @@ function namespace(title, key) {
   try { found = JSON.parse(list.out.slice(list.out.indexOf("["))).find((n) => n.title === title); } catch {}
   if (found) {
     // Reached only when guard() approved adopting this exact store.
-    if (!(state.approved || []).includes(resKey({ kind: "kv", name: title, id: found.id }))) die(`A KV store named ${title} already exists and wasn’t adopted. Run it again to decide about it.`);
+    if (!(state.approved || []).includes(resKey({ kind: "kv", name: title, id: found.id }))) die(`A KV store named ${title} already exists and wasn’t adopted. ${DEPLOY_ONLY || UPDATE ? "Run npm run setup" : "Run it again"} to decide about it.`); // only setup asks; deploy and update would stop here every time
     state[key] = found.id; own("kv:" + title, { id: found.id, how: "adopted" }); done(`reusing ${title}`); return;
   }
   const r = wrangler(["kv", "namespace", "create", title, "--update-config=false"], { quiet: true });
