@@ -315,3 +315,14 @@ test("agent access can be enabled and disabled through Settings without losing o
   assert.equal((await update({ mcp: false }))[1].settings.mcp, false);
   assert.equal(current.ask, true);
 });
+
+test("MCP Live takes each filter as one exact value: a comma or % is part of the path", async () => {
+  const { env, calls } = fixture();
+  await call(env, "live", { filters: { fp: "/search/a,/b" }, range: "7d" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1].fp0, "/search/a,/b"); // was two pages, /search/a or /b
+  assert.equal(calls[0][1].fp1, undefined);
+  calls.length = 0;
+  await call(env, "live", { filters: { fp: "/docs/a,b%2Cc%25" }, range: "7d" }); // was refused (“b%2Cc%25” is no path)
+  assert.equal(calls[0][1].fp0, "/docs/a,b%2Cc%25");
+});
