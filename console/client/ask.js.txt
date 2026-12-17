@@ -86,7 +86,7 @@ export function askPanel(page, {
       const H = L.hours.hours.map((x) => (x ? x.visits : 0)), by = {};
       for (const [s, hs] of Object.entries(L.siteHours || {})) hs.forEach((n, i) => { if (n) (by[i] = by[i] || []).push(`${s} ${n}`); });
       const pk = H.indexOf(Math.max(...H));
-      out.push(`HOURS ${r.includesNow ? "today" : nice(r.to)}, ${L.site ? L.site : "all sites"} (hour “16:00” = 16:00–16:59): ${H.map((n, i) => (n ? `${hh(i)} ${n}` : "")).filter(Boolean).join(", ") || "none"}. Busiest hour ${hh(pk)} with ${H[pk]}${by[pk] ? ": " + by[pk].join(", ") : ""}.`);
+      out.push(`HOURS ${r.includesNow ? "today" : nice(r.to)}, ${L.site ? L.site : "all sites"} (hour “16:00” = 16:00–16:59): ${H.map((n, i) => (n ? `${hh(i)} ${n}` : "")).filter(Boolean).join(", ") || "none"}.${H[pk] ? ` Busiest hour ${hh(pk)} with ${H[pk]}${by[pk] ? ": " + by[pk].join(", ") : ""}.` : ""}`); // a day with no visits has no busiest hour
     }
     out.push(`Today is ${T} (${tz}), now ${clock(new Date().toISOString(), tz)}. ${L.sampled || (V && V.sampled) ? "Cloudflare sampled this range under heavy traffic: visits and page views are weighted estimates, people are an estimate, and listed page views are a sample; say “about”." : V && V.sampled == null && !V.by ? "Counts may be estimates (whether Cloudflare sampled this range didn’t load; say “about”)" : "Counts are exact"}, from the day the line went on each site.`);
     if (L.sites && L.total) {
