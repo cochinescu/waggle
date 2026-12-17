@@ -432,6 +432,34 @@ test("Ctrl+C at a question stops setup and tells the setup page", { skip: proces
   assert.equal(existsSync(join(f.root, ".waggle-lock")), false);
 });
 
+test("Ctrl+C during npm run update stops it before anything is installed or deployed", { skip: process.platform === "win32" && "no SIGINT to a child on Windows" }, async (t) => {
+  const f = fixture(t);
+  mkdirSync(join(f.root, ".git"));
+  const bin = join(f.root, "fakebin"), log = join(f.root, "steps.log");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), `#!/bin/sh
+echo "git $1" >> ${JSON.stringify(log)}
+case "$1" in
+  remote) echo https://github.com/marele/waggle.git;;
+  pull) sleep 2;;
+  rev-parse) echo abc; echo abc;;
+esac
+`, { mode: 0o755 });
+  writeFileSync(join(f.root, "fakenpm.cjs"), `require("node:fs").appendFileSync(${JSON.stringify(log)}, "npm " + process.argv.slice(2).join(" ") + "\\n");`);
+  const env = { ...f.env, PATH: bin + ":" + process.env.PATH, npm_execpath: join(f.root, "fakenpm.cjs") };
+  const p = spawn(process.execPath, ["--import", "./fetch.mjs", "scripts/setup.mjs", "--update", "--agent", "--no-page"], { cwd: f.root, env, stdio: "ignore" });
+  t.after(() => p.kill("SIGKILL"));
+  const exited = new Promise((ok) => p.once("exit", (code, signal) => ok({ code, signal })));
+  const steps = () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+  for (let i = 0; i < 150 && !steps().includes("git pull"); i++) await new Promise((ok) => setTimeout(ok, 100));
+  assert.ok(steps().includes("git pull"), steps().join(", "));
+  p.kill("SIGINT"); // to setup itself, as an agent harness or kill -INT sends it (a terminal signals git too)
+  const { code, signal } = await exited;
+  assert.ok(signal === "SIGINT" || code === 130, `exit ${code} ${signal}`);
+  await new Promise((ok) => setTimeout(ok, 2500)); // the pull finishes on its own
+  assert.deepEqual(steps().filter((s) => !s.startsWith("git") || s === "git rev-parse"), []);
+});
+
 test("npm run deploy by hand prints the script line, with the collector's current address", (t) => {
   const f = fixture(t);
   writeFileSync(f.state, JSON.stringify({

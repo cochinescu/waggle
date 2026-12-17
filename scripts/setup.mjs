@@ -127,7 +127,9 @@ function interrupted() {
   emit({ t: "fail", text: "Setup was stopped (Ctrl+C). Run npm run setup again to pick up." });
   process.exit(130);
 }
-process.on("SIGINT", interrupted);
+// Not in an update: it waits on git, npm and its own child synchronously, so a listener would never run and
+// would only swallow the signal; there the default stop is the right one (the child takes its own).
+if (!UPDATE) process.on("SIGINT", interrupted);
 // Answers typed on the setup page arrive here by question id; whichever comes first wins.
 let QN = 0, PAGE_ON = false; const PAGEWAIT = new Map(); let STOPWATCH = null;
 const RUN = [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
