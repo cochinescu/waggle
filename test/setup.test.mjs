@@ -287,3 +287,13 @@ test("verify: a source's path is compared per segment after percent-decoding, it
   assert.equal(cspAllows(cspOf(`connect-src ${o}:4430`), "connect-src", o), false);
   assert.equal(cspAllows(cspOf(`script-src ${o}/%2F; connect-src ${o}/`), "script-src", o), false); // an encoded slash is a character, not a folder
 });
+
+test("verify: a bare * host after a scheme matches any host", async () => {
+  const { cspAllows, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(cspAllows(cspOf("connect-src https://*"), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf("script-src https:; script-src-elem https://*/w.js"), "script-src", o), true);
+  assert.equal(cspAllows(cspOf("script-src-elem https://*/other.js"), "script-src", o), false);
+  assert.equal(cspAllows(cspOf("connect-src http://*"), "connect-src", o), false);
+  assert.equal(cspAllows(cspOf("connect-src https://*.*"), "connect-src", o), false); // not a source
+});

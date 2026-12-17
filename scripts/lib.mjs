@@ -223,7 +223,7 @@ const pathCovers = (a, b) => {
   return A.every((x, i) => dec(x) === dec(B[i]));
 };
 // Every policy must allow `origin` for `dir` (falling back to default-src). Host sources: *, https:,
-// the exact origin or host, *.domain wildcards. Nonces and hashes can't vouch for an external URL
+// the exact origin or host, *.domain and https://* wildcards. Nonces and hashes can't vouch for an external URL
 // by themselves, so 'strict-dynamic' policies are treated as allowing it (the snippet is static).
 export function cspAllows(policies, dir, origin) {
   const u = new URL(origin), path = dir === "script-src" ? "/w.js" : "/v"; // what a page loads from the collector under this directive
@@ -235,13 +235,14 @@ export function cspAllows(policies, dir, origin) {
     return src.some((t) => {
       const v = t.toLowerCase(); // keywords, schemes and hosts match in any case; a path doesn't
       if (v === "*" || v === "https:" || v === "'strict-dynamic'") return true;
-      const m = t.match(/^(?:(https?):\/\/)?(\*\.)?([a-z0-9.-]+)(?::(\d+|\*))?(\/.*)?$/i);
+      const m = t.match(/^(?:(https?):\/\/)?(\*|(\*\.)?([a-z0-9.-]+))(?::(\d+|\*))?(\/.*)?$/i); // host: *, *.domain or a name
       if (!m || v.startsWith("'")) return false;
-      const host = m[3].toLowerCase();
       if (m[1] && m[1].toLowerCase() !== "https") return false;
-      if (m[4] && m[4] !== "*" && +m[4] !== +(u.port || 443)) return false; // a port in the source must be the collector's
-      if (m[5] && !pathCovers(m[5], path)) return false;
-      if (m[2]) return u.hostname.endsWith("." + host);
+      if (m[5] && m[5] !== "*" && +m[5] !== +(u.port || 443)) return false; // a port in the source must be the collector's
+      if (m[6] && !pathCovers(m[6], path)) return false;
+      if (m[2] === "*") return true;
+      const host = m[4].toLowerCase();
+      if (m[3]) return u.hostname.endsWith("." + host);
       return u.hostname === host;
     });
   });
