@@ -286,7 +286,7 @@ test("salts: each day's salt has one value for its whole life, across a timezone
   assert.equal(ends.get("salt:2026-12-04"), Date.parse("2026-12-05T09:07:00Z")); // an hour or two after that day ended there (08:00)
 });
 
-test("salts: a timezone change made after that day's salt ran out splits the day (the limit salt.js names)", async () => {
+test("salts: a timezone change made after the last hourly run before that day's salt runs out splits the day (the limit salt.js names)", async () => {
   const { ensureSalts } = await import("../shared/salt.js");
   for (const [change, gap] of [["2026-12-05T00:30:00Z", false], ["2026-12-05T02:10:00Z", true]]) {
     let now; const m = new Map(), values = new Map();
