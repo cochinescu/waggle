@@ -367,3 +367,20 @@ test("agent mode: a warning from a run that stopped for the person reaches the W
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(done(r.stdout).warnings, undefined);
 });
+
+test("the setup page hears every stop of the run that holds the lock, and nothing from a refused second run", (t) => {
+  const f = fixture(t);
+  const log = join(f.root, ".waggle-setup.jsonl");
+  const earlier = [{ t: "run", run: "aaaa", at: 1 }, { t: "need", what: "access", at: 2 }];
+  writeFileSync(log, earlier.map((e) => JSON.stringify(e) + "\n").join(""));
+  writeFileSync(join(f.root, ".waggle-lock"), String(process.pid)); // a run in progress
+  let r = f.raw(["--agent", "--sites=none"]);
+  assert.match(r.stdout, /WAGGLE_FAIL Another Waggle setup is already running/);
+  assert.deepEqual(f.events(), earlier);
+  rmSync(join(f.root, ".waggle-lock"));
+  writeFileSync(join(f.root, ".env"), "");
+  r = f.raw(["--agent", "--sites=none"]);
+  assert.match(r.stdout, /WAGGLE_FAIL Move \.env out/);
+  assert.deepEqual(f.events().slice(-1).map((e) => [e.t, e.text]), [["fail", "Move .env out of the Waggle folder before rerunning. Wrangler would load it and Waggle doesn’t need it."]]);
+  assert.equal(existsSync(join(f.root, ".waggle-lock")), false);
+});

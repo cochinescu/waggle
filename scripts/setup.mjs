@@ -883,11 +883,11 @@ const donePayload = (sites) => ({ console: state.console, collector: state.colle
 // ── run ──────────────────────────────────────────────────────────────────────
 (async () => {
   say(B(UNINSTALL ? "Waggle uninstall" : UPDATE ? "Waggle update" : "Waggle setup"));
-  checkWranglerEnv();
   // One run per checkout: two at once could both deploy, or both record what they made.
   if (!takeLock(LOCK)) die("Another Waggle setup is already running in this folder. Let it finish (or stop it), then run this again.");
-  LOCKED = true;
+  LOCKED = true; // from here every stop reaches the setup page (a refused run above tells it nothing)
   process.on("exit", () => releaseLock(LOCK));
+  checkWranglerEnv();
   state = readState();
   for (const w of Array.isArray(state.warnings) ? state.warnings : []) if (typeof w === "string" && !WARNINGS.includes(w)) WARNINGS.push(w); // from runs that stopped for the person
   try { if (existsSync(STATE)) chmodSync(STATE, 0o600); } catch {} lockDown(); // owner-only, also for files from older versions
