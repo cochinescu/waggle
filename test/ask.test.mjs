@@ -282,3 +282,15 @@ test("lookup sampling: a sampled today does not label yesterday's rows a sample"
   assert.match(await askLookup(env, "How did blog /pricing do today?", cfg(), now), /rows below are a sample/);
   assert.match(await askLookup(env, "blog /pricing today vs yesterday?", cfg(), now), /rows below are a sample/);
 });
+
+test("Ask's suggestions and cards keep a date's capitals in the range label", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { runInNewContext } = await import("node:vm");
+  const src = readFileSync(new URL("../console/client/ask.js.txt", import.meta.url), "utf8");
+  const lines = src.match(/^ *const rl = .*$/gm);
+  assert.equal(lines && lines.length, 2, "ask.js.txt has the suggestions' and the card's range label");
+  const sug = (label) => runInNewContext(lines[0] + "\nrl", { r: { kind: "range", label }, day: false, nice: (d) => d });
+  const card = (label) => runInNewContext(lines[1] + "\nrl", { r: { label } });
+  assert.deepEqual(["October 2026", "10 Dec", "Last 7 days", "This month"].map(sug), ["in October 2026", "in 10 Dec", "in the last 7 days", "this month"]); // was “in october 2026”
+  assert.deepEqual(["October 2026", "3–9 Dec", "Last 7 days"].map(card), ["October 2026", "3–9 Dec", "last 7 days"]); // was “october 2026”
+});
