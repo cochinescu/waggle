@@ -65,3 +65,13 @@ test("the Sites view keeps every day of a running month and greys the days still
   assert.deepEqual({ ...run({ kind: "month", first: "2026-11-01", last: "2026-11-30", today: "2026-11-30", includesNow: false }) }, { n: 30, axis: "1 Nov | 16 Nov | 30 Nov", on: 30 });
   assert.equal(run({ kind: "day", first: "2026-12-17", last: "2026-12-17", today: "2026-12-17", includesNow: true }, true).axis, "00:00 | 12:00 | 24:00");
 });
+
+test("Home says “1 day”, not “1 days”, on the 1st of a running month", () => {
+  const cut = (re) => { const m = src.match(re); assert.ok(m, `app.js.txt has no ${re}`); return m[0]; };
+  const say = (expr, ndays) => runInNewContext([line("const nf = "), line("const fmt = "), line("const plural = "), expr].join("\n"), { ndays });
+  const kpi = cut(/`Daily people, [^`]*added up`/), cap = cut(/"in " \+ [^:]*?, counted daily"/);
+  assert.equal(say(kpi, 1), "Daily people, 1 day added up");
+  assert.equal(say(kpi, 17), "Daily people, 17 days added up");
+  assert.equal(say(cap, 1), "in 1 day, counted daily");
+  assert.equal(say(cap, 17), "in 17 days, counted daily");
+});

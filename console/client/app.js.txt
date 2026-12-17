@@ -514,7 +514,7 @@
     const spk = (key) => (day ? spark((S.length ? S : [{}]).map((d) => d[key] || 0), "var(--ink)", 32, true) : spark(days.map((d) => d[key] || 0), "var(--ink)", 32, true));
     const ppvNow = tot ? pv / tot : null, ppvPrev = p && p.visits ? p.views / p.visits : null; // no ratio without visits
     const kpis = `<section class="grid4 kpis quiet">
-      ${kpi(`<span class="sw" data-c="var(--ink)"></span>People`, fmt(ppl), pEst(v) ? pEstWhy(v) : day ? "Counted once a day" : `Daily people, ${ndays} days added up`, spk("people"), deltaPill(p ? pct(ppl, p.people) : null, why, ax || pEst(v)))}
+      ${kpi(`<span class="sw" data-c="var(--ink)"></span>People`, fmt(ppl), pEst(v) ? pEstWhy(v) : day ? "Counted once a day" : `Daily people, ${plural(ndays, "day", "days")} added up`, spk("people"), deltaPill(p ? pct(ppl, p.people) : null, why, ax || pEst(v)))}
       ${kpi(`<span class="sw" data-c="var(--ink)"></span>Visits`, fmt(tot), rlab, spk("visits"), deltaPill(p ? pct(tot, p.visits) : null, why, ax))}
       ${kpi(`<span class="sw" data-c="var(--ink)"></span>Page views`, fmt(pv), rlab, day && hrs ? spark(hourlyPV.slice(0, nowH + 1).concat(Array(Math.max(0, 23 - nowH)).fill(0)), "var(--ink)", 24, true) : spk("views"), deltaPill(p ? pct(pv, p.views) : null, why, ax))}
       ${kpi(`<span class="sw" data-c="var(--ink)"></span>Pages per visit`, tot ? ppvNow.toFixed(1) : "–", "Page views ÷ visits", spark((day ? S : days).map((d) => (d.visits ? d.views / d.visits : 0)), "var(--ink)", 32, true), deltaPill(ppvPrev && ppvNow != null ? pct(ppvNow, ppvPrev) : null, why, ax))}
@@ -573,7 +573,7 @@
     if (!hs && multi && leadP && leadP.people) hs = `<a class="ln" href="${esc(siteLink(leadP.site))}" data-nav>${esc(leadP.site)}</a> got the most, <b>${about}${fmt(leadP.people)}</b>.`;
     if (!hs) hs = rec; // no comparison and one site: the plain recap
     return `<section class="leadband rv">
-        <div${String(fmt(ppl)).length < 3 || about || !day ? ` class="wide"` : ""}><div class="huge">${fmt(ppl)}</div><div class="cap">${about}${ppl === 1 ? "person" : "people"} ${day ? dayWord : "in " + ndays + " days, counted daily"}</div></div>
+        <div${String(fmt(ppl)).length < 3 || about || !day ? ` class="wide"` : ""}><div class="huge">${fmt(ppl)}</div><div class="cap">${about}${ppl === 1 ? "person" : "people"} ${day ? dayWord : "in " + plural(ndays, "day", "days") + ", counted daily"}</div></div>
         <div>${sinceLine(v)}<p>${hs}</p><div class="upd" id="upd">${esc(upd)}</div></div>
       </section>
       ${`${kpis}
