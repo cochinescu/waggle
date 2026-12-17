@@ -239,7 +239,7 @@ export function cspBlock(policies, dir, origin) {
     const ok = ds[name].some((t) => {
       const v = t.toLowerCase(); // keywords, schemes and hosts match in any case; a path doesn't
       if (v === "*" || v === "https:" || v === "http:" || v === "'strict-dynamic'") return true;
-      const m = t.match(/^(?:(https?):\/\/)?(\*|(\*\.)?([a-z0-9.-]+))(?::(\d+|\*))?(\/.*)?$/i); // host: *, *.domain or a name
+      const m = t.match(/^(?:(https?):\/\/)?(\*|(\*\.)?([a-z0-9.-]+))(?::(\d+|\*))?(?:(\/[^?#]*)(?:[?#].*)?)?$/i); // host: *, *.domain or a name; a query or fragment after the path is ignored, as browsers do
       if (!m || v.startsWith("'")) return false;
       const host = m[2] === "*" || (m[3] ? u.hostname.endsWith("." + m[4].toLowerCase()) : u.hostname === m[4].toLowerCase());
       if (!host) return false;

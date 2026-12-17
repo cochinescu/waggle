@@ -342,3 +342,13 @@ test("verify: an http source or the http: scheme lets the https collector in, as
   assert.equal(cspAllows(cspOf("connect-src ws:"), "connect-src", o), false);
   assert.equal(cspAllows(cspOf("connect-src ftp://waggle-collector.ada.workers.dev"), "connect-src", o), false);
 });
+
+test("verify: a source's query and fragment are ignored, as a browser ignores them", async () => {
+  const { cspAllows, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(cspAllows(cspOf(`script-src ${o}/w.js?ver=1`), "script-src", o), true);
+  assert.equal(cspAllows(cspOf(`script-src ${o}/w.js#production`), "script-src", o), true);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/v?x`), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf(`script-src ${o}/other.js?w.js`), "script-src", o), false); // the path still has to match
+  assert.equal(cspAllows(cspOf(`connect-src ${o}/w.js?/v`), "connect-src", o), false);
+});
