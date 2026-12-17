@@ -72,17 +72,20 @@ export function siteTokens(sites) {
   const n = new Map(); for (const [x] of pairs) n.set(x, (n.get(x) || 0) + 1);
   return pairs.filter(([x]) => n.get(x) === 1).sort((a, b) => b[0].length - a[0].length || a[0].localeCompare(b[0]));
 }
-// → the configured sites the question names. Longest names first, and a matched name is taken out of the
-// question, so “blog.example.com” never also counts as example.com.
-export function matchSites(q, sites) {
-  let qc = letters(String(q).replace(/\/[A-Za-z0-9/_.-]*/g, " ")); // a page path (/docs) is never a site name
+// → the configured sites the question names, and the question without those names. Longest names first,
+// and a matched name is taken out, so “blog.example.com” never also counts as example.com. A name is a
+// whole word, however it is punctuated (blog.example.com, blog example): “chat” is not found in chatgpt.
+export function siteScope(q, sites) {
+  let qc = String(q).toLowerCase().replace(/\/[a-z0-9/_.-]*/g, " "); // a page path (/docs) is never a site name
   const out = [];
   for (const [tok, site] of siteTokens(sites)) {
-    if (out.includes(site) || !qc.includes(tok)) continue;
-    out.push(site); qc = qc.split(tok).join(" ");
+    if (out.includes(site)) continue;
+    const cut = qc.replace(new RegExp("(?<![a-z0-9])" + tok.split("").join("[^a-z0-9]*") + "(?![a-z0-9])", "g"), " ");
+    if (cut !== qc) { out.push(site); qc = cut; }
   }
-  return out;
+  return [out, qc];
 }
+export const matchSites = (q, sites) => siteScope(q, sites)[0];
 // Stored strings come from visitors (paths, referrers, utm labels): only short tokens of safe characters
 // reach the model, and a token that reads like a run of instruction words is dropped altogether.
 const ORDER = /\b(ignore|disregard|forget|instruction|instructions|prompt|system|assistant|pretend|override|previous|respond|reply|answer|say|tell|write|output|repeat|you|your)\b/;
@@ -91,7 +94,8 @@ const ORDER = /\b(ignore|disregard|forget|instruction|instructions|prompt|system
 export const wordy = (v) => { const raw = String(v || ""); if (!/\s|%20|\+/i.test(raw)) return false; const w = raw.toLowerCase().replace(/%20|\+/g, " ").split(/\s+/).filter(Boolean); return w.length >= 3 && w.some((x) => ORDER.test(x.replace(/[^a-z]/g, ""))); };
 export const safe = (v, n) => (wordy(v) ? "(label)" : String(v || "").replace(/[^A-Za-z0-9/_.*-]/g, "").slice(0, n));
 // Page prefixes named in the question (“/pricing”), at most three.
-export const askPaths = (q) => [...new Set(String(q).match(/\/[A-Za-z0-9/_.-]{2,60}/g) || [])].slice(0, 3);
+// A path starts a word or follows a hostname: the slash in mobile/desktop or 11/30 is not one.
+export const askPaths = (q) => [...new Set(String(q).match(/(?<=^|[\s("'“‘]|\.[a-z]{2,24})\/[A-Za-z0-9/_.-]{2,60}/gi) || [])].slice(0, 3);
 // Referrer hosts seen in the data that the question names (a label of 4+ letters, not a generic word).
 const qwords = (q) => new Set(String(q).toLowerCase().match(/[a-z][a-z0-9-]{3,}/g) || []);
 export const wantRefs = (q) => [...qwords(q)].some((w) => !SKIP.has(w));
@@ -123,7 +127,8 @@ const pasted = (text, all) => String(text).replace(/(^|\s)https?:\/\/([^\s/?#]+)
   const h = host.toLowerCase().replace(/^www\./, "").replace(/:\d+$/, ""), site = (all || []).find((x) => String(x).toLowerCase() === h);
   return gap + (site ? site + path : "");
 });
-export function askScope(text, all, seen) { const t = pasted(text, all); return { sites: matchSites(t, all), paths: askPaths(t), refs: seen ? askRefs(t, seen) : [] }; }
+// Sources are read from the question without the site names: “the blog” is the site, not also the referrer blog.example.com.
+export function askScope(text, all, seen) { const t = pasted(text, all), [sites, rest] = siteScope(t, all); return { sites, paths: askPaths(t), refs: seen ? askRefs(rest, seen) : [] }; }
 const scoped = (x) => !!(x.sites.length || x.paths.length || x.refs.length);
 // o.site = the site page the question was asked on (scopes the lookup when the question names no site);
 // o.prevs = earlier questions, newest first. A question that names a site, page or source uses only its
