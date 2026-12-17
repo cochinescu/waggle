@@ -79,12 +79,14 @@ const PATH_AT = String.raw`(?:(?<![a-z0-9])|(?<=\.(?:[a-z]{2,63}|xn--[a-z0-9-]{1
 // → the configured sites the question names, and the question without those names. Longest names first,
 // and a matched name is taken out, so “blog.example.com” never also counts as example.com. A name is a
 // whole word, however it is punctuated (blog.example.com, blog example): “chat” is not found in chatgpt.
+// Nor is it a label of another hostname: acme.dev and news.example.com are not acme.com or example.com.
 export function siteScope(q, sites) {
-  let qc = String(q).toLowerCase().replace(new RegExp(PATH_AT + "\\/[a-z0-9/_.-]*", "g"), " "); // a page path (/docs) is never a site name
+  let qc = String(q).toLowerCase().replace(new RegExp(PATH_AT + "\\/[a-z0-9/_.-]*", "g"), " ") // a page path (/docs) is never a site name
+    .replace(/(?<![a-z0-9.-])www\./g, "");
   const out = [];
   for (const [tok, site] of siteTokens(sites)) {
     if (out.includes(site)) continue;
-    const cut = qc.replace(new RegExp("(?<![a-z0-9])" + tok.split("").join("[^a-z0-9]*") + "(?![a-z0-9])", "g"), " ");
+    const cut = qc.replace(new RegExp("(?<![a-z0-9]|[a-z0-9]\\.)" + tok.split("").join("[^a-z0-9]*") + "(?![a-z0-9]|\\.[a-z0-9])", "g"), " ");
     if (cut !== qc) { out.push(site); qc = cut; }
   }
   return [out, qc];

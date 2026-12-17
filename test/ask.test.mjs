@@ -333,3 +333,15 @@ test("a pasted address after an opening bracket or quote is read like one after 
   assert.deepEqual(askScope("How is (https://bravo.com/pricing) today?", AB), { sites: ["bravo.com"], paths: ["/pricing"], refs: [] });
   assert.deepEqual(askScope("how is /proxy/https://alpha.com/pricing doing", AB).paths, askPaths("how is /proxy/https://alpha.com/pricing doing")); // inside a path: left as is
 });
+
+test("a site's name inside another hostname is not the site", async () => {
+  assert.deepEqual(askScope("How many visits came from acme.dev?", ["acme.com"], ["acme.dev", "reddit.com"]), { sites: [], paths: [], refs: ["acme.dev"] }); // was the site acme.com
+  assert.deepEqual(matchSites("how is blog.example.org doing", ["example.com", "blog.example.com"]), []);
+  assert.deepEqual(matchSites("visits from news.example.com", ["example.com"]), []);
+  assert.deepEqual(matchSites("how is www.blog.example.com doing", SITES), ["blog.example.com"]);
+  assert.deepEqual(matchSites("How is example.com. And the blog?", SITES).sort(), ["blog.example.com", "example.com"]); // a full stop ends the name
+  const calls = [];
+  const env = { DEMO: (name, p) => { calls.push([name, p]); return name === "askRefs" ? [{ r: "example.org", views: 9 }, { r: "reddit.com", views: 9 }] : name === "askDays" ? [{ d: "2026-12-01", views: 2, visits: 1 }] : []; } };
+  const out = await askLookup(env, "visits from example.org this month", cfg({ sites: ["example.com"] }), new Date("2026-12-02T12:00:00Z"));
+  assert.match(out, /^LOOKUP \(filter: source example\.org;/); // was “site example.com”, the source lost
+});
