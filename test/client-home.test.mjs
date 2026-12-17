@@ -107,6 +107,18 @@ test("a quiet live check adds nothing when the feed on screen is cut at 50", asy
   assert.equal(r.V.gapAfter, undefined);
 });
 
+test("a live check cut short by a hidden tab reads its two minutes again", async () => {
+  // 49 rows on screen from 11:58:00, last read 12:00; a late 11:59:59 lands, and the tab hides during the page under the oldest row
+  const shown = Array.from({ length: 49 }, (_, k) => vrow(at(96e3 - k * 2e3), k)), late = vrow(at(119e3), 99);
+  const r = await livePollOver(shown, [late, ...shown], { visits: { seenAt: Date.parse(at(120e3)) }, now: "12:02:00", hideOn: 2 });
+  assert.equal(r.reads.length, 2);
+  assert.equal(r.V.rows.length, 49); // nothing merged while hidden
+  r.ctx.document.hidden = false;
+  await r.ctx.livePoll();
+  assert.equal(r.reads[2].since, at(0)); // was 12:00: the cursor had moved on, and the late row was skipped
+  assert.ok(r.V.rows.some((x) => x.join("|") === late.join("|")), "the late row is on screen");
+});
+
 const fsrc = readFileSync(new URL("../console/client/funnel-views.js.txt", import.meta.url), "utf8");
 const fline = (start) => { const m = fsrc.match(new RegExp("^ *" + start + ".*$", "m")); assert.ok(m, `funnel-views.js.txt has no line starting ${start}`); return m[0]; };
 

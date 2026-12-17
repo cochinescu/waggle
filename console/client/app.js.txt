@@ -880,7 +880,7 @@
     let got = j && j.visits && j.visits.rows;
     let rush = !!got && got.length >= 50; // more landed than one check reads: keep what's here, mark the gap
     if (got) {
-      V.seenAt = Date.parse(j.visits.until);
+      const until = Date.parse(j.visits.until); // the cursor moves only once the rows are merged: a check cut short reads its two minutes again
       if (j.visits.sampled) V.sampled = true; // once a sample, the feed says so
       const newOf = (rs) => { const have = new Map(); for (const x of V.rows) if (x[0] >= since) have.set(rowKey(x), (have.get(rowKey(x)) || 0) + 1); const out = []; for (const x of rs) { const k = rowKey(x), n = have.get(k) || 0; if (n) have.set(k, n - 1); else out.push(x); } return out; };
       let fresh = newOf(got);
@@ -903,6 +903,7 @@
           got = got.concat(keep); rush = rs.length >= 50 && keep.length === rs.length; fresh = newOf(got); if (more.visits.sampled) V.sampled = true;
         }
       }
+      V.seenAt = until;
       if (fresh.length) {
         V.rows = fresh.concat(V.rows).sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0));
         NEWROWS = new Set(fresh.map(rowKey));
