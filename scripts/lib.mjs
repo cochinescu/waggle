@@ -220,7 +220,7 @@ export function cspAllows(policies, dir, origin) {
   const u = new URL(origin);
   return (policies || []).every((p) => {
     const ds = Object.fromEntries(p.split(";").map((x) => x.trim().split(/\s+/)).filter((x) => x[0]).map(([k, ...v]) => [k.toLowerCase(), v]));
-    const src = ds[dir] || (dir === "script-src" && ds["script-src-elem"]) || ds["default-src"];
+    const src = (dir === "script-src" && ds["script-src-elem"]) || ds[dir] || ds["default-src"]; // a <script src> is checked against script-src-elem first
     if (!src) return true;
     return src.some((t) => {
       const v = t.toLowerCase();

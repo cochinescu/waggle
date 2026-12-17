@@ -239,3 +239,12 @@ test("provenance: only Waggle's own remote counts", async () => {
   for (const u of ["https://github.com/marele/waggle", "https://github.com/marele/waggle.git", "git@github.com:marele/waggle.git", "git@github.com:marele/waggle\n"]) assert.equal(officialRemote(u), true, u);
   for (const u of ["https://github.com/evil/waggle", "https://github.com/marele/waggle-fork", "https://github.com.evil.io/marele/waggle", "", "file:///tmp/waggle"]) assert.equal(officialRemote(u), false, u);
 });
+
+test("verify: a script line is checked against script-src-elem before script-src", async () => {
+  const { cspAllows, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(cspAllows(cspOf(`script-src 'self'; script-src-elem 'self' ${o}`), "script-src", o), true); // a browser loads it
+  assert.equal(cspAllows(cspOf(`script-src 'self' ${o}; script-src-elem 'self'`), "script-src", o), false); // a browser blocks it
+  assert.equal(cspAllows(cspOf(`default-src 'self'; script-src-elem ${o}`), "script-src", o), true);
+  assert.equal(cspAllows(cspOf(`script-src-elem 'self'; connect-src ${o}`), "connect-src", o), true); // only script lines read it
+});
