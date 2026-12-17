@@ -248,3 +248,17 @@ test("verify: a script line is checked against script-src-elem before script-src
   assert.equal(cspAllows(cspOf(`default-src 'self'; script-src-elem ${o}`), "script-src", o), true);
   assert.equal(cspAllows(cspOf(`script-src-elem 'self'; connect-src ${o}`), "connect-src", o), true); // only script lines read it
 });
+
+test("verify: a repeated directive, a port and a path in a source are read as a browser reads them", async () => {
+  const { cspAllows, cspOf } = await import("../scripts/lib.mjs");
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.equal(cspAllows(cspOf(`connect-src 'self'; connect-src ${o}`), "connect-src", o), false); // the first one counts
+  assert.equal(cspAllows(cspOf(`connect-src ${o}; connect-src 'self'`), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}:8443`), "connect-src", o), false);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}:443 `), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf(`connect-src ${o}:*`), "connect-src", o), true);
+  assert.equal(cspAllows(cspOf(`script-src ${o}/w.js; connect-src ${o}/w.js`), "script-src", o), true);
+  assert.equal(cspAllows(cspOf(`script-src ${o}/w.js; connect-src ${o}/w.js`), "connect-src", o), false); // the script loads, its beacon to /v is blocked
+  assert.equal(cspAllows(cspOf(`script-src ${o}/other.js`), "script-src", o), false);
+  assert.equal(cspAllows(cspOf(`script-src ${o}/; connect-src ${o}/`), "connect-src", o), true); // a folder covers everything under it
+});

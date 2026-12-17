@@ -217,9 +217,10 @@ export function cspOf(header, html) {
 // the exact origin or host, *.domain wildcards. Nonces and hashes can't vouch for an external URL
 // by themselves, so 'strict-dynamic' policies are treated as allowing it (the snippet is static).
 export function cspAllows(policies, dir, origin) {
-  const u = new URL(origin);
+  const u = new URL(origin), path = dir === "script-src" ? "/w.js" : "/v"; // what a page loads from the collector under this directive
   return (policies || []).every((p) => {
-    const ds = Object.fromEntries(p.split(";").map((x) => x.trim().split(/\s+/)).filter((x) => x[0]).map(([k, ...v]) => [k.toLowerCase(), v]));
+    // .reverse(): when a directive is written twice, browsers keep the first and ignore the rest
+    const ds = Object.fromEntries(p.split(";").map((x) => x.trim().split(/\s+/)).filter((x) => x[0]).map(([k, ...v]) => [k.toLowerCase(), v]).reverse());
     const src = (dir === "script-src" && ds["script-src-elem"]) || ds[dir] || ds["default-src"]; // a <script src> is checked against script-src-elem first
     if (!src) return true;
     return src.some((t) => {
@@ -228,6 +229,8 @@ export function cspAllows(policies, dir, origin) {
       const m = v.match(/^(?:(https?):\/\/)?(\*\.)?([a-z0-9.-]+)(?::(\d+|\*))?(\/.*)?$/);
       if (!m || v.startsWith("'")) return false;
       if (m[1] && m[1] !== "https") return false;
+      if (m[4] && m[4] !== "*" && m[4] !== (u.port || "443")) return false; // a port in the source must be the collector's
+      if (m[5] && !(m[5].endsWith("/") ? path.startsWith(m[5]) : m[5] === path)) return false; // a path must cover the file (a folder ends in /)
       if (m[2]) return u.hostname.endsWith("." + m[3]);
       return u.hostname === m[3];
     });
