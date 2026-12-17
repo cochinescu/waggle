@@ -56,7 +56,8 @@ const UNINSTALL = process.argv.includes("--uninstall");
 const AGENT = process.argv.includes("--agent") || process.env.WAGGLE_AGENT === "1";
 // The setup page (scripts/page.mjs): full setup only; --no-page or CI turns it off.
 const PAGE = !UNINSTALL && !UPDATE && !DEPLOY_ONLY && !process.argv.includes("--no-page") && !process.env.CI;
-const emit = (o) => { if (PAGE) pageEmit(o); };
+let LOCKED = false; // the setup page belongs to the run that holds the lock: a refused second run tells it nothing
+const emit = (o) => { if (PAGE && LOCKED) pageEmit(o); };
 // --key=value flags (agent mode answers). undefined when absent.
 const flag = (k) => { const a = process.argv.find((x) => x.startsWith(`--${k}=`)); return a === undefined ? undefined : a.slice(k.length + 3); };
 
@@ -117,6 +118,7 @@ function reader() {
   RL = createInterface({ input: process.stdin, output: process.stdout, terminal: !!process.stdin.isTTY }); // output: without it a TTY reads raw and never shows what you type
   RL.on("line", (l) => (WAITING.length ? WAITING.shift()(l) : LINES.push(l)));
   RL.on("close", () => { CLOSED = true; while (WAITING.length) WAITING.shift()(null); });
+  RL.on("SIGINT", () => { say(""); process.exit(130); }); // a TTY reads raw here: without this, Ctrl+C only pauses the reader and setup carries on
 }
 // Answers typed on the setup page arrive here by question id; whichever comes first wins.
 let QN = 0, PAGE_ON = false; const PAGEWAIT = new Map(); let STOPWATCH = null;
@@ -365,8 +367,9 @@ async function settings() {
   } else if (found.length) {
     note("Domains on this account:");
     found.forEach((z, i) => say(`    ${DIM(String(i + 1).padStart(2) + ".")} ${z}`));
-    const a = await ask("Which should Waggle count? Numbers like 1 3, “all”, or addresses. Enter skips (add them later in Settings)", { def: found.length === 1 ? "1" : "", kind: "sites", options: found });
-    for (const part of a.split(/[\s,]+/).filter(Boolean)) {
+    // One domain is the default answer, so there Enter counts it and “none” is the way to skip.
+    const a = await ask(`Which should Waggle count? Numbers like 1 3, “all”, or addresses. ${found.length === 1 ? "Enter counts it, “none” skips" : "Enter skips"} (add them later in Settings)`, { def: found.length === 1 ? "1" : "", kind: "sites", options: found });
+    for (const part of a.trim().toLowerCase() === "none" ? [] : a.split(/[\s,]+/).filter(Boolean)) {
       if (part.toLowerCase() === "all") sites.push(...found);
       else if (/^\d+$/.test(part) && found[+part - 1]) sites.push(found[+part - 1]);
       else sites.push(part);
@@ -377,7 +380,7 @@ async function settings() {
   }
   sites = [...new Set(sites.map(cleanSite).filter(Boolean))];
   const bad = sites.filter((h) => !validSite(h));
-  if (bad.length) warn(`Skipped (not a web address): ${bad.join(", ")}`);
+  if (bad.length) flagWarn(`Skipped (not a web address): ${bad.join(", ")}`);
   sites = sites.filter(validSite);
   if (sites.length > 100) { warn(`Waggle counts up to 100 sites; keeping the first 100 of ${sites.length}.`); sites = sites.slice(0, 100); }
   let tz = "";
@@ -831,6 +834,7 @@ const donePayload = (sites) => ({ console: state.console, collector: state.colle
   checkWranglerEnv();
   // One run per checkout: two at once could both deploy, or both record what they made.
   if (!takeLock(LOCK)) die("Another Waggle setup is already running in this folder. Let it finish (or stop it), then run this again.");
+  LOCKED = true;
   process.on("exit", () => releaseLock(LOCK));
   state = readState();
   try { if (existsSync(STATE)) chmodSync(STATE, 0o600); } catch {} lockDown(); // owner-only, also for files from older versions
