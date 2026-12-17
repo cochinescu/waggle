@@ -122,3 +122,17 @@ test("Funnels' Settings button keeps the range and drops the Visits filters, as 
   assert.equal(want, "?r=7d&v=settings&fid=f1");
   assert.match(view({ all: [] }), new RegExp(`href="${want.replace(/[?]/g, "\\?")}"`)); // was ?r=7d&v=settings&fp=%2Fpricing&fc=DE&fid=f1 (and before this PR, a fixed /?v=settings)
 });
+
+test("Home, the waiting check and the range labels go through the shared helpers", () => {
+  const helpers = [line("const neverSeen = "), line("const lowLabel = ")].join("\n");
+  const sites = [{ site: "a.com", views: 0, last: "2026-12-16T23:50:00Z" }, { site: "b.com", views: 0, series: { "2026-12-10": { views: 20, visits: 18 } } }, { site: "new.com", views: 0 }];
+  const waiting = runInNewContext(helpers + "\n" + line("const waiting = ") + "\nwaiting", { r: { includesNow: true }, v: { sites } });
+  assert.deepEqual(waiting.map((s) => s.site), ["new.com"]); // was all three: a views-only test
+  const waitingNow = (list) => runInNewContext(helpers + "\n" + line("const waitingNow = ") + "\nwaitingNow()", { last: { range: { includesNow: true }, sites: list }, opened: Date.now(), WAIT_WINDOW: 6e5, testUntil: 0 });
+  assert.equal(waitingNow(sites.slice(0, 2)), false); // quiet today, not new: the 600 s read, not the 30 s one
+  assert.equal(waitingNow(sites), true);
+  const rl = (label) => runInNewContext(helpers + "\n" + line("const r = v\\.range, tz = v\\.timezone, V = v\\.visits") + "\nrl", { v: { range: { label } }, activeF: () => [] });
+  const rlow = (label) => runInNewContext(helpers + "\nconst r = { label };\n" + line("const rlow = ") + "\nrlow", { label });
+  for (const f of [rl, rlow]) assert.deepEqual(["Last 7 days", "10 Dec", "October 2026"].map(f), ["last 7 days", "10 Dec", "October 2026"]);
+  assert.doesNotMatch(src, /rlab\.toLowerCase\(\)|\.label\.toLowerCase\(\)/); // every range label in a sentence keeps a date's capitals
+});
