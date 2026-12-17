@@ -213,3 +213,21 @@ test("setup rejects every Wrangler dotenv file and the API endpoint override bef
   }
   assert.equal(existsSync(f.calls), false);
 });
+
+const FUNNEL = { id: "signup", name: "Signup", site: "example.com", within: 7, count: "people", steps: [{ kind: "page", key: "/" }, { kind: "page", key: "/thanks" }] };
+
+test("a reinstall seeds Settings from waggle.config.json with known, checked keys only", (t) => {
+  const f = fixture(t);
+  f.scene({});
+  writeFileSync(join(f.root, "waggle.config.json"), JSON.stringify({ name: "Ada", timezone: "UTC", sites: ["example.com"], funnels: [FUNNEL], askCap: 99999, privateNote: "local only", junk: { a: "<script>" } }));
+  const r = f.run(["--timezone=UTC"]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  for (const key of ["config", "config:last"]) {
+    const c = f.kv(key);
+    assert.equal(c.privateNote, undefined, key);
+    assert.equal(c.junk, undefined, key);
+    assert.equal(c.askCap, 100, key);
+    assert.deepEqual(c.sites, ["example.com"], key);
+    assert.deepEqual(c.funnels.map((x) => x.id), ["signup"], key); // a reinstall keeps funnels
+  }
+});

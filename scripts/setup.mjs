@@ -43,7 +43,7 @@ const { accessFrom } = await import("../shared/access.js");
 const { emit: pageEmit, lockDown, newRun, onAnswer, openInBrowser, pageStart } = await import("./page.mjs");
 const { KVS, PRIVATE, WORKERS, replaceFile, accessChange, officialRemote, accountConfig, adoptApproved, ambientToken, collectorCheck, collectorUrl, ensureSeed, foreign, onlyLockfile, pickAccount, releaseLock, renderCollector, resKey, resLabel, saltRead, sameWorker, scanOf, takeLock, tokenFrom, uninstallPlan, workerId } = await import("./lib.mjs");
 const { dayOf, validTz } = await import("../shared/clean.js");
-const { cleanSite, validSite } = await import("../shared/config.js");
+const { cleanSite, loadConfig, validSite } = await import("../shared/config.js");
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const STATE = join(ROOT, ".waggle-state.json");
@@ -339,8 +339,8 @@ function checkSeed(c) {
   if (sites.length > 100) die(`waggle.config.json lists ${sites.length} sites; Waggle counts up to 100.`);
   if (c.timezone && !validTz(c.timezone)) die(`waggle.config.json: “${c.timezone}” isn’t a timezone name (like Europe/London).`);
   // Every deploy writes the whole of Settings into this file, so a reinstall gets all of it back (funnels,
-  // Ask, MCP, Search Console…), not only these three; the Workers validate the rest (loadConfig).
-  return { ...c, name: typeof c.name === "string" ? c.name : "", timezone: c.timezone || "UTC", sites };
+  // Ask, MCP, Search Console…), not only these three: checked as the Workers check it, known keys only.
+  return loadConfig({ ...c, sites });
 }
 
 async function settings() {
