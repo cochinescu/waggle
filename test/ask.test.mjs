@@ -330,6 +330,8 @@ test("Ask still opens in a tab loaded before fSel was passed in, and names each 
   assert.match(ctx, /filtered\): page is \/pricing or \/docs\./); // was “/pricing/docs”, one page that doesn't exist
   const ctx2 = await askContext(askPage({ visits }, { fp: "/search/a%2Cb,/x" }), { activeF: () => [["fp", "Page"]] });
   assert.match(ctx2, /page is \/search\/ab or \/x\./); // %2C is a comma inside one value, as the app reads it
+  const ctx3 = await askContext(askPage({ visits }, { fp: "/a%252C,/x" }), { activeF: () => [["fp", "Page"]] });
+  assert.match(ctx3, /page is \/a2C or \/x\./); // %25 is a literal %, decoded once: “/a%2C” is one page, not a comma
 });
 
 test("a path after any punctuation is a page; only a slash after a letter or digit is not", async () => {
