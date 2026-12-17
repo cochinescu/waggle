@@ -483,6 +483,7 @@ function namespace(title, key) {
   const m = r.out.match(/"?id"?\s*[:=]\s*"([0-9a-f]{32})"/);
   if (!m) die(`Couldn’t create the KV namespace ${title}.\n` + r.err);
   state[key] = m[1];
+  if (state.collectorStarted === undefined) state.collectorStarted = false; // made by this release: startedBefore() doesn't apply
   own("kv:" + title, { id: m[1], how: "created" });
   done(`created ${title}`);
 }
@@ -582,6 +583,12 @@ async function collectorStopped() {
   if (w) state.collectorHalfMade = w; else state.collectorStarted = false; // nothing was made
   save();
 }
+// An install begun before collectorStarted existed (it's set when this release makes the stores): this folder
+// made both stores and no collector deploy of its own ever finished, so the collector is the one it left behind.
+function startedBefore() {
+  const o = state.owned || {};
+  return state.collectorStarted === undefined && !o["worker:waggle-collector"] && Object.values(KVS).every((t) => o["kv:" + t] && o["kv:" + t].how === "created");
+}
 async function checkRoute(want) {
   const got = await collectorNow().catch(() => null);
   if (!got) die("The collector is deployed, but its address settings (Custom Domains, workers.dev) couldn’t be read back from Cloudflare to confirm them. Check them in the dashboard (Workers & Pages → waggle-collector → Settings → Domains & Routes), then run it again.");
@@ -610,8 +617,8 @@ async function deploy(stored) {
   // first deploy (fresh), and the one that deploy left behind was recorded by identity (collectorStopped). --adopt is
   // also passed to approve that very Worker, and by hand adoption is typed, so the flag said neither.
   if (route.fresh) { state.collectorStarted = true; delete state.collectorHalfMade; save(); }
-  const halfMade = !state.collectorRoute && !route.workersDev && !route.hosts.length && !!state.collectorHalfMade
-    && sameWorker(state.collectorHalfMade, await workerNow("waggle-collector"));
+  const halfMade = !state.collectorRoute && !route.workersDev && !route.hosts.length && (state.collectorHalfMade
+    ? sameWorker(state.collectorHalfMade, await workerNow("waggle-collector")) : startedBefore());
   if (halfMade) route = { workersDev: true, hosts: [] }; // an adopted collector keeps the owner’s settings
   if (!route.workersDev && !route.hosts.length) flagWarn("The collector’s workers.dev address is off and it has no Custom Domain; setup keeps it that way, so check your sites reach it through a route of your own.");
   else if (!route.workersDev || route.hosts.length) note(`keeping the collector’s address: ${route.hosts.join(", ") || "workers.dev"}${route.workersDev ? "" : " (workers.dev off)"}`);
