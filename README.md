@@ -51,7 +51,7 @@ Two Workers in your account: a public **collector** that the snippet on your sit
 
 ## What it counts
 
-- **People:** a person counts once a day per site. No cookie: a hash of a random daily salt, the IP, the browser and the site. The salt is deleted after about two days, so the hash can’t be reversed or linked across days or sites.
+- **People:** a person counts once a day per site. No cookie: a hash of a random daily salt, the IP, the browser and the site. The salt is deleted after about two days (up to three after a change to a timezone further west), so the hash can’t be reversed or linked across days or sites.
 - **Visits:** arriving from somewhere else (or directly). Moving between pages of your site, reloads and back/forward are page views, not visits.
 - **Page views:** every page shown. Bots, crawlers, link previews and headless browsers are left out, and so is a browser that blocks storage for your site (the snippet can’t read the opt-out there, so it sends nothing).
 - **Single-page apps** count full page loads only: page changes made without a reload (client-side routing) aren’t counted yet.
