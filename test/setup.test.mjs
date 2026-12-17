@@ -313,3 +313,22 @@ test("verify: a blocked line names the directive a browser read, and a port or p
   const v = readFileSync(new URL("../scripts/verify.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(v, /Add \$\{origin\} to (script|connect)-src\./); // verify prints the directive cspBlock found
 });
+
+// verify.mjs's CSP step, cut out from `const fix =` to the `if (bc)` line and run on one site with a stub console.
+const cspStep = async (policy) => {
+  const { cspBlock, cspOf } = await import("../scripts/lib.mjs");
+  const v = readFileSync(new URL("../scripts/verify.mjs", import.meta.url), "utf8");
+  const i = v.indexOf("  const fix = "), j = v.indexOf("  if (bc) ", i);
+  assert.ok(i >= 0 && j > i, "verify.mjs has no const fix = … if (bc) step");
+  const said = [], out = {};
+  const { runInNewContext } = await import("node:vm");
+  runInNewContext(`for (const s of ["example.com"]) {\n${v.slice(i, v.indexOf("\n", j))}\n}`, { cspBlock, csp: cspOf(policy), origin: "https://waggle-collector.ada.workers.dev", out, console: { log: (x) => said.push(x) } });
+  return [out["example.com"] || "ok", said.join("\n")];
+};
+
+test("verify: a block in default-src is fixed with its own directive, never by opening default-src", async () => {
+  const o = "https://waggle-collector.ada.workers.dev";
+  assert.deepEqual(await cspStep(`default-src 'self'`), ["csp-script", `✗ example.com: its Content-Security-Policy blocks the script. Add a script-src directive with default-src’s sources plus ${o}.`]);
+  assert.deepEqual(await cspStep(`default-src 'self'; script-src ${o}/w.js`), ["csp-connect", `✗ example.com: its Content-Security-Policy blocks the beacon. Add a connect-src directive with default-src’s sources plus ${o}.`]); // was “Add … to default-src”: frames, images and fonts too
+  assert.deepEqual(await cspStep(`default-src ${o}/w.js`), ["csp-connect", `✗ example.com: its Content-Security-Policy blocks the beacon. Its default-src names ${o} with a port or path that leaves out /v: add a connect-src directive with default-src’s sources plus ${o}.`]);
+});
