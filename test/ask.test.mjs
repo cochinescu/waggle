@@ -420,3 +420,16 @@ test("a source in quotes or brackets after “from” is still the source", () =
   assert.deepEqual(askScope("bravo.com visits via (alpha.com)", AB, seen).refs, ["alpha.com"]);
   assert.deepEqual(askScope("bravo.com visits from `alpha`", AB, seen).refs, ["alpha.com"]);
 });
+
+test("sites joined to a source after “from” are sources too", () => {
+  const ABC = ["alpha.com", "bravo.com", "charlie.com"], seen = ["alpha.com", "charlie.com", "reddit.com"];
+  // was refs [alpha.com]: charlie.com follows “and”, not “from”
+  assert.deepEqual(askScope("How many visits did bravo.com get from alpha.com and charlie.com?", ABC, seen).refs, ["alpha.com", "charlie.com"]);
+  assert.deepEqual(askScope("bravo.com visits from charlie.com, alpha.com", ABC, seen).refs, ["charlie.com", "alpha.com"]);
+  assert.deepEqual(askScope("bravo.com visits via “alpha.com” or “charlie.com”", ABC, seen).refs, ["alpha.com", "charlie.com"]);
+  assert.deepEqual(askScope("bravo.com visits from alpha.com, and the charlie site", ABC, seen).refs, ["alpha.com", "charlie.com"]);
+  // a site after the sources with no joining word stays a site only
+  assert.deepEqual(askScope("visits from alpha.com to charlie.com", ABC, seen).refs, ["alpha.com"]);
+  // when every site named is after “from”, they are the sites, as one site after “from” is
+  assert.deepEqual(askScope("visits from alpha.com and charlie.com", ABC, seen), { sites: ["charlie.com", "alpha.com"], paths: [], refs: [] });
+});

@@ -84,19 +84,29 @@ const PATH_AT = String.raw`(?:(?<![a-z0-9])|(?<=\.(?:[a-z]{2,63}|xn--[a-z0-9-]{1
 export function siteScope(q, sites) {
   let qc = String(q).toLowerCase().replace(new RegExp(PATH_AT + "\\/[a-z0-9/_.-]*", "g"), " ") // a page path (/docs) is never a site name
     .replace(/(?<![a-z0-9.-])www\./g, "");
-  const out = [], src = [];
+  const out = [], src = [], at = [];
   for (const [tok, site] of siteTokens(sites)) { // every name of a matched site is cut, not only the first found
-    const cut = qc.replace(new RegExp("(?<![a-z0-9-]|[a-z0-9]\\.)" + tok.split("").join("[^a-z0-9]*") + "(?![a-z0-9-]|\\.[a-z0-9])", "g"), (m, at, all) => {
-      if (FROM.test(all.slice(0, at)) && !src.includes(site)) src.push(site);
-      return " ";
+    const cut = qc.replace(new RegExp("(?<![a-z0-9-]|[a-z0-9]\\.)" + tok.split("").join("[^a-z0-9]*") + "(?![a-z0-9-]|\\.[a-z0-9])", "g"), (m, i) => {
+      at.push([i, i + m.length, site]);
+      return " ".repeat(m.length); // same length, so every cut keeps its place in qc
     });
     if (cut !== qc) { if (!out.includes(site)) out.push(site); qc = cut; }
+  }
+  // In the order they are written: a name right after a source word is a source, and so is one joined to
+  // the source before it (“from alpha.com and charlie.com”, “from alpha.com, charlie.com”).
+  let last = null;
+  for (const [i, end, site] of at.sort((a, b) => a[0] - b[0])) {
+    const isSrc = FROM.test(qc.slice(0, i)) || !!last && last[1] && AND.test(qc.slice(last[0], i));
+    if (isSrc && !src.includes(site)) src.push(site);
+    last = [end, isSrc];
   }
   return [out, qc, src];
 }
 // A site named right after a source word (“from alpha.com”, “via the blog”, “referred by alpha”), quoted or
 // bracketed or not (from “alpha.com”, via (alpha.com)).
 const FROM = /\b(?:from|via|referred by)\s+(?:the\s+)?["'“‘`(\[<]*$/;
+// What joins one source to the next: a comma, and, or, &, with the quotes and brackets around them.
+const AND = /^["'”’`)\]>]*(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or|&)\s+)(?:the\s+)?["'“‘`(\[<]*$/;
 export const matchSites = (q, sites) => siteScope(q, sites)[0];
 // Stored strings come from visitors (paths, referrers, utm labels): only short tokens of safe characters
 // reach the model, and a token that reads like a run of instruction words is dropped altogether.
@@ -140,10 +150,11 @@ const pasted = (text, all) => String(text).replace(/(^|[\s(\[<"'“‘`])https?:
 });
 // Sources are read from the question without the site names: “the blog” is the site, not also the referrer blog.example.com.
 // Of two or more sites named, one right after “from” (or via, referred by) is also the source, when the data
-// has it as one: “bravo.com from alpha.com”. A single site after “from” is the site only.
+// has it as one: “bravo.com from alpha.com”. A single site after “from” is the site only, and so are
+// several when no other site is named (“from alpha.com and charlie.com”).
 export function askScope(text, all, seen) {
   const t = pasted(text, all), [sites, rest, src] = siteScope(t, all);
-  const from = seen && sites.length > 1 ? src.filter((s) => seen.map(String).includes(s)) : [];
+  const from = seen && sites.some((s) => !src.includes(s)) ? src.filter((s) => seen.map(String).includes(s)) : [];
   return { sites, paths: askPaths(t), refs: seen ? [...new Set([...from, ...askRefs(rest, seen)])].slice(0, 5) : [] };
 }
 const scoped = (x) => !!(x.sites.length || x.paths.length || x.refs.length);
