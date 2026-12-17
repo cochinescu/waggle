@@ -214,3 +214,17 @@ test("rememberMe expires the KV list at the latest retained network's expiry", a
   assert.equal(nets[kept], latest);
   assert.equal(options?.expiration, Math.ceil(latest / 1000));
 });
+
+test("forgetOthers keeps an expiry on the KV list, like rememberMe", async () => {
+  const { ME_TTL, rememberMe, forgetOthers, _resetMe } = await import("../shared/me.js");
+  _resetMe();
+  const puts = []; let stored = null;
+  const env = { ME_KEY: "test-key", SETTINGS: { get: async () => stored, put: async (k, v, o) => { stored = JSON.parse(v); puts.push(o); } } };
+  const now = 1e12;
+  await rememberMe(env, "81.2.3.4", now); _resetMe(); await rememberMe(env, "90.1.1.1", now + 1000);
+  await forgetOthers(env, "90.1.1.1", now + 2000);
+  assert.equal(Object.keys(stored.nets).length, 1);
+  assert.deepEqual(puts.at(-1), { expiration: Math.ceil((now + 1000 + ME_TTL) / 1000) }); // was written with no expiry: kept until uninstall
+  _resetMe(); await forgetOthers(env, "77.7.7.7", now + 3000); // from a network that isn't on the list: nothing is kept
+  assert.deepEqual(stored.nets, {}); assert.deepEqual(puts.at(-1), { expiration: Math.ceil((now + 3000) / 1000) + 60 });
+});

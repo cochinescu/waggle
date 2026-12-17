@@ -110,7 +110,8 @@ export async function forgetOthers(env, ip, now = Date.now()) {
   const h = await meKey(env, ip);
   const cur = await list(env, now, true);
   const keep = h && cur[h] ? { [h]: cur[h] } : {};
-  await env.SETTINGS.put(ME_KEY_NAME, JSON.stringify({ nets: keep }));
+  // The expiry rememberMe sets: the list goes when its last network does (an empty one after 60 s, KV's shortest).
+  await env.SETTINGS.put(ME_KEY_NAME, JSON.stringify({ nets: keep }), { expiration: Math.max(Math.ceil((+keep[h] || now) / 1000), Math.ceil(now / 1000) + 60) });
   LIST = { nets: keep, at: now };
   return true;
 }
