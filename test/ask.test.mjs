@@ -325,3 +325,11 @@ test("a path after any punctuation is a page; only a slash after a letter or dig
   const out = await askLookup(env, "How is `/pricing` doing?", cfg(), new Date("2026-12-02T12:00:00Z"), { prevs: ["how is the blog"] });
   assert.match(out, /^LOOKUP \(filter: page \/pricing;/); // was null, or the blog’s scope with prevs
 });
+
+test("a pasted address after an opening bracket or quote is read like one after a space", () => {
+  const AB = ["alpha.com", "bravo.com"];
+  assert.deepEqual(askScope("How is (https://other.org/pricing) today?", AB), { sites: [], paths: [], refs: [] }); // was /pricing on the site on screen
+  assert.deepEqual(askScope("is “https://other.org/docs” up?", AB).paths, []);
+  assert.deepEqual(askScope("How is (https://bravo.com/pricing) today?", AB), { sites: ["bravo.com"], paths: ["/pricing"], refs: [] });
+  assert.deepEqual(askScope("how is /proxy/https://alpha.com/pricing doing", AB).paths, askPaths("how is /proxy/https://alpha.com/pricing doing")); // inside a path: left as is
+});

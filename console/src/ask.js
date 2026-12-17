@@ -122,11 +122,11 @@ export function askDay(q, tz, now = new Date()) {
 // What one question names: its sites, pages and sources (sources from the referrers seen).
 // A pasted address (https://example.com/pricing) is read without its scheme, so the host is a site and
 // the rest a path; with it, “//example.com/pricing” was taken whole as a page of the site on screen.
-// Only a standalone address counts (not /proxy/https://…), and one for a site that isn't ours is dropped
+// Only a standalone address counts (after a space, bracket or quote; not /proxy/https://…), and one for a site that isn't ours is dropped
 // whole, so its path never becomes a page of the site on screen.
 // The host must be one of ours exactly (www. aside), never a fuzzy name match (notbeta.com is not beta.com),
 // and only the path is kept: ?next=/signup is not a second page.
-const pasted = (text, all) => String(text).replace(/(^|\s)https?:\/\/([^\s/?#]+)([^\s?#]*)\S*/gi, (m, gap, host, path) => {
+const pasted = (text, all) => String(text).replace(/(^|[\s(\[<"'“‘`])https?:\/\/([^\s/?#]+)([^\s?#]*)\S*/gi, (m, gap, host, path) => {
   const h = host.toLowerCase().replace(/^www\./, "").replace(/:\d+$/, ""), site = (all || []).find((x) => String(x).toLowerCase() === h);
   return gap + (site ? site + path : "");
 });
