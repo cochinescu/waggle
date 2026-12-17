@@ -192,6 +192,9 @@ export function funnelCatalog(data, step) {
   return [...items.values()].sort((a, b) => b.n - a.n || a.key.localeCompare(b.key));
 }
 
+// Counts that rise along a path come from dated (cohort) steps, not from people who went on: “200% made it”.
+const rising = (c) => c.some((x, i) => i > 0 && x > c[i - 1]);
+
 export function funnelSuggestions(data) {
   const list = funnelCatalog(data), pages = list.filter((s) => s.kind === "page").slice(0, 4), events = list.filter((s) => s.kind === "event").slice(0, 6);
   const shell = (steps) => ({ name: steps.map((s) => s.name).join(" → ").slice(0, 72), steps, count: "people",
@@ -207,14 +210,14 @@ export function funnelSuggestions(data) {
   const [a, b] = events;
   if (b && !shells.some((s) => [a, b].includes(s[0]) && [a, b].includes(s[1]))) {
     const n = (steps) => funnelStats(data, shell(steps)).counts[1];
-    const linked = ![a, b].some((s) => data.tail.some((r) => r.event === s.key));
+    const linked = ![a, b].some((s) => data.tail.some((r) => r.event === s.key && r.age > 0));
     shells.push(linked && n([b, a]) > n([a, b]) ? [b, a] : [a, b]);
   }
   return shells.slice(0, 12).map((steps, i) => {
     const f = shell(steps);
     const stats = funnelStats(data, f);
     return { ...f, counts: stats.counts, score: i === 0 && signup && paid ? Infinity : stats.counts[1] };
-  }).filter((f) => f.score > 0).sort((a, b) => b.score - a.score).slice(0, 3);
+  }).filter((f) => f.score > 0 && !rising(f.counts)).sort((a, b) => b.score - a.score).slice(0, 3);
 }
 
 // What the empty Funnels screen offers for one site:
@@ -231,7 +234,7 @@ export function funnelStart(data, max = 3) {
   let best = null;
   const offer = (steps) => {
     const c = counts(steps), n = c[c.length - 1] || 0;
-    if (n > 0 && (!best || n > best.counts[best.counts.length - 1])) best = { steps, counts: c };
+    if (n > 0 && !rising(c) && (!best || n > best.counts[best.counts.length - 1])) best = { steps, counts: c };
   };
   if (kind === "events") { const top = funnelSuggestions(data)[0]; if (top) best = { steps: top.steps, counts: counts(top.steps) }; }
   else for (const a of pages) for (const b of pages) if (a !== b) offer([a, b]);
