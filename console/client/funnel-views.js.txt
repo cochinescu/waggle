@@ -66,7 +66,7 @@ export function funnelViews(page, {
       <div class="fe-gcols" aria-hidden="true">${ghost}</div>
       <div class="fe-card"><div class="fe-ico">${FI.funnel}</div><h2>Make your first funnel</h2>
         <p class="fe-sec">See where people drop off between two steps on your site. Waggle has already seen one path you could start from.</p>
-        <div class="fe-well">${fSiteMenu(v)}<p class="fe-hl">about ${fPct(first ? Math.min(1, last / first) : null)} made it · <span>${esc(fDid(p.steps[0], first))}, ${esc(fDid(p.steps[n - 1], last))}</span></p>
+        <div class="fe-well">${fSiteMenu(v)}<p class="fe-hl">about ${fPct(p.converted != null ? p.converted : first ? Math.min(1, last / first) : null)} made it · <span>${esc(fDid(p.steps[0], first))}, ${esc(fDid(p.steps[n - 1], last))}</span></p>
           <div class="fe-mcols" data-n="${n}">${cols}</div></div>
         <div class="fe-acts"><button class="btn pri lg" type="button" data-f-action="usepath">Use this path</button><button class="btn lg" type="button" data-f-action="new">Start from scratch</button></div>
       </div></section></div>`;
