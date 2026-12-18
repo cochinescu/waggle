@@ -898,8 +898,9 @@
           if (dk(q) !== here || last !== L || document.hidden) return;
         }
         if (more && more.visits && more.visits.rows) {
-          // Under the oldest row on screen is Load more's, not new: when the feed is cut there, the check has joined up.
-          const rs = more.visits.rows, end = V.more ? V.rows[V.rows.length - 1][0] : "", keep = rs.filter((x) => x[0] >= end);
+          // At or under the oldest row on screen is Load more's, not new (its keyset reads the rest of that instant):
+          // when the feed is cut there, the check has joined up.
+          const rs = more.visits.rows, end = V.more ? V.rows[V.rows.length - 1][0] : "", keep = rs.filter((x) => x[0] > end);
           got = got.concat(keep); rush = rs.length >= 50 && keep.length === rs.length; fresh = newOf(got); if (more.visits.sampled) V.sampled = true;
         }
       }
