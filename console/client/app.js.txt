@@ -32,6 +32,11 @@
   const clock = (iso, tz) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(new Date(iso));
   const nice = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
   const hh = (h) => String(h).padStart(2, "0") + ":00";
+  // A site that has never counted: nothing in the range, no last visit, nothing in the 14 days the daily read covers,
+  // nothing in the period before (s.before: a full read saw some there, carried through light reads).
+  const neverSeen = (s) => s.views === 0 && !s.last && !s.before && !(s.prev && (s.prev.views || s.prev.visits)) && !Object.values(s.series || {}).some((d) => d.views || d.visits);
+  // A range label inside a sentence: “today”, “last 7 days”, but dates keep their capitals (“10 Dec”, “October 2026”).
+  const lowLabel = (l) => (/^\d/.test(l) || /\d{4}$/.test(l) ? l : l.toLowerCase());
   const W = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const dayParse = (d) => { const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1, dd)); };
   const dayAdd = (d, n) => new Date(dayParse(d).getTime() + n * 864e5).toISOString().slice(0, 10);
@@ -542,7 +547,7 @@
       <div class="legend"><span><i></i>Visits${multi ? ", all sites" : ""}</span>${day && v.hours && yHourly && yHourly.some((x) => x) ? `<span><i class="d"></i>${r.includesNow ? "Yesterday" : "Day before"}</span>` : ""}<span id="deploy-key" hidden><i class="p"></i>Deploys</span>${notesBtn}</div><p id="deploy-note" class="built" hidden></p></div>`;
 
     const ct = (v.boards && v.boards.countries) || null;
-    const mapCard = `<section class="card mapcard rv"><div class="m"><div class="hd2">Where visits come from<span>${ct ? ct.filter((x) => x.key).length : 0} ${ct && ct.filter((x) => x.key).length === 1 ? "country" : "countries"} · ${esc(rlab.toLowerCase())}</span></div><svg id="worldmap-slot"></svg></div>${board("Countries", esc(rlab), ct ? rows(ct.map((x) => [x.key, x.visits]), { c: "var(--sec)", pre: (k) => flag(k), lab: (k) => esc(ctry(k)), max: 7, whole: tot ?? 0, click: (x) => vlink({ fc: x[0] || "XX" }) }) : `<p class="empty">Couldn’t load this just now.</p>`)}</section>`;
+    const mapCard = `<section class="card mapcard rv"><div class="m"><div class="hd2">Where visits come from<span>${ct ? ct.filter((x) => x.key).length : 0} ${ct && ct.filter((x) => x.key).length === 1 ? "country" : "countries"} · ${esc(lowLabel(rlab))}</span></div><svg id="worldmap-slot"></svg></div>${board("Countries", esc(rlab), ct ? rows(ct.map((x) => [x.key, x.visits]), { c: "var(--sec)", pre: (k) => flag(k), lab: (k) => esc(ctry(k)), max: 7, whole: tot ?? 0, click: (x) => vlink({ fc: x[0] || "XX" }) }) : `<p class="empty">Couldn’t load this just now.</p>`)}</section>`;
     const B = v.boards || {};
     for (const s of per) { const m = s.series || {}; if (Object.keys(m).length > 1) SPKH[s.site] = m; } // light reads carry today only
     const wk = Array.from({ length: 7 }, (_, i) => dayAdd(rEnd, i - 6)).filter((d) => S.some((x) => x.d === d)); // the 7 days up to the range's last elapsed day
@@ -555,7 +560,7 @@
 
     const table = latestTable(v, multi, 8);
 
-    const waiting = r.includesNow ? (v.sites || []).filter((s) => s.views === 0) : [];
+    const waiting = r.includesNow ? (v.sites || []).filter(neverSeen) : [];
     const waitCards = waiting.slice(0, 2).map((s) => waitCard(s, v)).join("");
     const ek = emptyKind(v);
     if (ek === "fresh" || ek === "range") return emptyScreen(ek, v);
@@ -608,9 +613,9 @@
       : `${fmt(tot)} visits, ${fmt(Math.round(tot / Math.max(1, (v.series || []).filter((d) => d.d >= r.first && d.d <= r.last).length || 1)))} a day`;
     const fail = `<p class="empty">Couldn’t load this just now.</p>`;
     const me = (v.sites || []).find((x) => x.site === z);
-    const wait = r.includesNow && me && me.views === 0 && !Object.values(me.series || {}).some((d) => d.views) ? `<div class="mt0">${waitCard(me, v)}</div>` : "";
+    const wait = r.includesNow && me && neverSeen(me) ? `<div class="mt0">${waitCard(me, v)}</div>` : "";
     return `${wait}<div class="bhead"><div><h1>${mark(z, "lg")}How ${esc(z)} is doing ${dayWord}</h1>
-      <p class="built">Built from ${fmt(tot)} ${tot === 1 ? "visit" : "visits"} · <a href="https://${esc(z)}" target="_blank" rel="noopener">${esc(z)}</a> · ${esc(rlab.toLowerCase())} · ${esc(clock(v.at, tz))}</p></div></div>
+      <p class="built">Built from ${fmt(tot)} ${tot === 1 ? "visit" : "visits"} · <a href="https://${esc(z)}" target="_blank" rel="noopener">${esc(z)}</a> · ${esc(lowLabel(rlab))} · ${esc(clock(v.at, tz))}</p></div></div>
     <section class="grid4">
       ${kpi("People", fmt(ppl), `${pEst(v) ? "About · " : ""}${fmt(tot)} ${tot === 1 ? "visit" : "visits"} · ${esc(rlab)}`)}
       ${kpi("Page views", fmt(pv), tot ? (pv / tot).toFixed(1) + " per visit" : "–")}
@@ -698,7 +703,7 @@
       <button class="addf" id="addf" type="button" aria-haspopup="menu" aria-expanded="false" title="Filter (F)"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2.5v7M2.5 6h7" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>Filter</button>${ks.length > 1 ? `<a class="addf" id="fclear" href="${esc(vlink({}))}" data-nav>Clear all</a>` : ""}</div>`;
   }
   function visitsView(v) {
-    const r = v.range, tz = v.timezone, V = v.visits, hasF = activeF().length > 0, rl = r.label.toLowerCase();
+    const r = v.range, tz = v.timezone, V = v.visits, hasF = activeF().length > 0, rl = lowLabel(r.label);
     const fromFunnel = !!q.fdrop;
     const live = !fromFunnel && r.includesNow && r.kind === "day";
     const by = V.by, rs = V.rows || [];
@@ -873,13 +878,38 @@
     try { j = await api("/api/view" + qs({ ...q, v: "visits", r: L.range.kind, to: L.range.to }, { page: 1, since }), { signal: ac.signal }).then((x) => (x.ok ? x.json() : null)); } catch {}
     clearTimeout(stop); liveAC = null;
     if (dk(q) !== here || last !== L || document.hidden) return;
-    const got = j && j.visits && j.visits.rows;
-    const rush = !!got && got.length >= 50; // more landed than one check reads: keep what's here, mark the gap
+    let got = j && j.visits && j.visits.rows;
+    let rush = !!got && got.length >= 50; // more landed than one check reads: keep what's here, mark the gap
     if (got) {
-      V.seenAt = Date.parse(j.visits.until);
+      const until = Date.parse(j.visits.until); // the cursor moves only once the rows are merged: a check cut short reads its two minutes again
       if (j.visits.sampled) V.sampled = true; // once a sample, the feed says so
-      const have = new Map(); for (const x of V.rows) if (x[0] >= since) have.set(rowKey(x), (have.get(rowKey(x)) || 0) + 1);
-      const fresh = []; for (const x of got) { const k = rowKey(x), n = have.get(k) || 0; if (n) have.set(k, n - 1); else fresh.push(x); }
+      const newOf = (rs) => { const have = new Map(); for (const x of V.rows) if (x[0] >= since) have.set(rowKey(x), (have.get(rowKey(x)) || 0) + 1); const out = []; for (const x of rs) { const k = rowKey(x), n = have.get(k) || 0; if (n) have.set(k, n - 1); else out.push(x); } return out; };
+      let fresh = newOf(got);
+      // The oldest row read is already here, but a row that landed late can sit under it: one more page under it
+      // (keyset, as loadMore) says whether the check joins up. If it can't be read, the gap shows as before.
+      const o = got[got.length - 1];
+      if (rush && !fresh.includes(o)) {
+        const ok = await reserve(isDemo(q) ? 0 : 1);
+        if (dk(q) !== here || last !== L || document.hidden) return;
+        let more = null;
+        if (ok) {
+          liveAC = new AbortController(); const ac2 = liveAC, stop2 = setTimeout(() => ac2.abort(), 15e3);
+          try { more = await api("/api/view" + qs({ ...q, v: "visits", r: L.range.kind, to: L.range.to }, { page: 1, since, until: o[0], off: got.filter((x) => x[0] === o[0]).length }), { signal: ac2.signal }).then((x) => (x.ok ? x.json() : null)); } catch {}
+          clearTimeout(stop2); liveAC = null;
+          if (dk(q) !== here || last !== L || document.hidden) return;
+        }
+        if (more && more.visits && more.visits.rows) {
+          // Under the oldest row on screen is Load more's, not new: when the feed is cut there, the check has joined up.
+          // At its instant Load more skips as many rows as the screen holds there, so the screen must hold that
+          // instant's first rows (in the feed's order): a row in front of one on screen is new, one behind them all is Load more's.
+          const rs = more.visits.rows, end = V.more ? V.rows[V.rows.length - 1][0] : "";
+          let cut = -1; const here0 = new Map(); for (const x of V.rows) if (x[0] === end) here0.set(rowKey(x), (here0.get(rowKey(x)) || 0) + 1);
+          got.concat(rs).forEach((x, k) => { const n = x[0] === end && here0.get(rowKey(x)); if (n) { here0.set(rowKey(x), n - 1); cut = k; } });
+          const keep = rs.filter((x, k) => x[0] > end || (x[0] === end && got.length + k < cut));
+          got = got.concat(keep); rush = rs.length >= 50 && keep.length === rs.length; fresh = newOf(got); if (more.visits.sampled) V.sampled = true;
+        }
+      }
+      V.seenAt = until;
       if (fresh.length) {
         V.rows = fresh.concat(V.rows).sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0));
         NEWROWS = new Set(fresh.map(rowKey));
@@ -962,7 +992,7 @@
         facts: [["People", `<span>${s.sampled || s.peopleGap ? "about " : ""}${fmt(s.people)}</span>`], ["Page views", `<span>${fmt(s.views)}</span>`], ["Top page", tp ? `<span>${esc(tp.path)}</span>` : "–"], ["Last page view", `<span>${s.last ? esc(ago(s.last)) : "–"}</span>`]],
       });
     };
-    const rlow = r.label.toLowerCase();
+    const rlow = lowLabel(r.label);
     if (!v.sites) return `<div class="bhead"><div><h1>Sites</h1><p class="built">Couldn’t read the site totals just now · ${esc(rlow)}</p></div></div>`;
     return `<div class="bhead"><div><h1>Sites</h1><p class="built">${fmt(tot)} visits across ${live.length} of ${all.length} ${all.length === 1 ? "site" : "sites"} · ${esc(rlow)}</p></div></div>
       ${live.length ? `<section class="grid2">${live.map(card).join("")}</section>` : ""}
@@ -980,7 +1010,7 @@
     if (v.partAt && v.partAt.total && v.partAt.total !== v.at) return ""; // an old zero standing in never proves an empty range
     if (!r.includesNow) return "range";
     const S = v.sites || [];
-    const never = S.length && Array.isArray(v.series) && S.every((s) => s.views === 0 && !s.last && !Object.values(s.series || {}).some((d) => d.views || d.visits)); // nothing in the 14 days the daily read covers
+    const never = S.length && Array.isArray(v.series) && S.every(neverSeen); // nothing in the 14 days the daily read covers
     // The waiting screen only proves the line works. Your own visit or a test proves it, so from then
     // on the console opens on Home, whose site cards say the visit arrived and wasn't counted.
     const proven = S.some((s) => s.mine > 0 || s.tests > 0) || Object.keys(tested).length > 0;
@@ -1451,7 +1481,7 @@
     last = fActive(req) && usable(cache.get(here)?.v) ? cache.get(here).v : lastGood.get(req); lastHere = last ? here : null;
   }
   let testUntil = 0; // after "Send a test visit", quick checks run for 3 minutes even outside the waiting window
-  const waitingNow = () => last && last.range.includesNow && last.sites && last.sites.some((s) => s.views === 0) && (Date.now() - opened < WAIT_WINDOW || Date.now() < testUntil);
+  const waitingNow = () => last && last.range.includesNow && last.sites && last.sites.some(neverSeen) && (Date.now() - opened < WAIT_WINDOW || Date.now() < testUntil);
 
   async function load(kind) {
     if (q.v === "settings") { if (kind !== "light") loadSettings(); return; } // no stats on this screen
@@ -1541,7 +1571,7 @@
           const kat = (k) => (keep && keep.partAt && keep.partAt[k]) || (keep && keep.at);
           v.partAt = { total: v.total == null && keep && keep.total != null ? kat("total") : v.at, boards: v.light ? (keep && keep.partAt && keep.partAt.boards && keep.partAt.boards !== keep.at ? keep.partAt.boards : v.at) // a light check never re-reads the boards on purpose, so it doesn't make them “old”; boards that were already old stay old
             : v.boards == null && keep && keep.boards != null ? kat("boards") : v.at };
-          if (v.light && keep) { for (const k of ["series", "hours", "hoursPrev", "siteHours", "boards", "latest"]) v[k] = keep[k]; v.prevTotal = null; } // no half-fresh comparison
+          if (v.light && keep) { for (const k of ["series", "hours", "hoursPrev", "siteHours", "boards", "latest"]) v[k] = keep[k]; v.prevTotal = null; for (const s of v.sites || []) { const k = (keep.sites || []).find((x) => x.site === s.site); if (k) { s.series = { ...k.series, ...s.series }; s.last = s.last || k.last; s.before = !!(k.before || (k.prev && (k.prev.views || k.prev.visits))); } } } // no half-fresh comparison; each site keeps its 14 days, last visit and whether the period before had any, so neverSeen still knows it
           if (v.total == null) { v.total = keep ? keep.total : null; v.prevTotal = keep ? keep.prevTotal : null; v.sites = keep ? keep.sites : null; v.series = keep ? keep.series : null; }
           let old = false; // any part standing in from older numbers marks the boards as old, so banner and toast speak
           if (!v.light) for (const k of ["hours", "hoursPrev", "siteHours", "boards", "latest"]) if (v[k] == null && keep && keep[k] != null) { v[k] = keep[k]; old = true; }
@@ -1714,7 +1744,7 @@
     for (const el of document.querySelectorAll("#hbox [data-c]")) el.style.background = el.dataset.c;
   }
   const msg = (where) => (SETMSG && SETMSG.where === where ? `<p class="smsg${SETMSG.bad ? " bad" : ""}" role="status">${esc(SETMSG.text)}</p>` : "");
-  const zones = (() => { let z = []; try { z = Intl.supportedValuesOf("timeZone"); } catch {} return z; })();
+  const zones = (() => { let z = []; try { z = Intl.supportedValuesOf("timeZone"); } catch {} return z.includes("UTC") ? z : ["UTC", ...z]; })(); // the browser's list has no UTC, Waggle's default
   function addForm(where, label = "Add site") {
     return `<form class="sadd" data-add="${where}"><input class="field" name="site" placeholder="Add a site, like blog.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" aria-label="Site address"${SETBUSY ? " disabled" : ""}><button class="btn" type="submit"${SETBUSY ? " disabled" : ""}>${label}</button></form>`;
   }

@@ -74,8 +74,10 @@ export function siteTokens(sites) {
 }
 // → the configured sites the question names. Longest names first, and a matched name is taken out of the
 // question, so “blog.example.com” never also counts as example.com.
+// A page path (/docs, /@alice) is taken out first: the words in it never name a site or a source.
+const noPaths = (q) => String(q).replace(/\/[A-Za-z0-9/_.@-]*/g, " ");
 export function matchSites(q, sites) {
-  let qc = letters(String(q).replace(/\/[A-Za-z0-9/_.-]*/g, " ")); // a page path (/docs) is never a site name
+  let qc = letters(noPaths(q));
   const out = [];
   for (const [tok, site] of siteTokens(sites)) {
     if (out.includes(site) || !qc.includes(tok)) continue;
@@ -89,11 +91,11 @@ const ORDER = /\b(ignore|disregard|forget|instruction|instructions|prompt|system
 // Only a value with word gaps (spaces, %20, +) can read as a sentence; hyphenated slugs and hosts
 // (/docs/system-requirements, support.your-company.com) are ordinary labels and pass through.
 export const wordy = (v) => { const raw = String(v || ""); if (!/\s|%20|\+/i.test(raw)) return false; const w = raw.toLowerCase().replace(/%20|\+/g, " ").split(/\s+/).filter(Boolean); return w.length >= 3 && w.some((x) => ORDER.test(x.replace(/[^a-z]/g, ""))); };
-export const safe = (v, n) => (wordy(v) ? "(label)" : String(v || "").replace(/[^A-Za-z0-9/_.*-]/g, "").slice(0, n));
+export const safe = (v, n) => (wordy(v) ? "(label)" : String(v || "").replace(/[^A-Za-z0-9/_.*@-]/g, "").slice(0, n));
 // Page prefixes named in the question (“/pricing”), at most three.
-export const askPaths = (q) => [...new Set(String(q).match(/\/[A-Za-z0-9/_.-]{2,60}/g) || [])].slice(0, 3);
+export const askPaths = (q) => [...new Set(String(q).match(/\/[A-Za-z0-9/_.@-]{2,60}/g) || [])].slice(0, 3);
 // Referrer hosts seen in the data that the question names (a label of 4+ letters, not a generic word).
-const qwords = (q) => new Set(String(q).toLowerCase().match(/[a-z][a-z0-9-]{3,}/g) || []);
+const qwords = (q) => new Set(noPaths(q).toLowerCase().match(/[a-z][a-z0-9-]{3,}/g) || []);
 export const wantRefs = (q) => [...qwords(q)].some((w) => !SKIP.has(w));
 export function askRefs(q, seen) {
   const words = qwords(q);
