@@ -461,6 +461,33 @@ test("Ctrl+C at a question stops setup and tells the setup page", { skip: proces
   assert.equal(existsSync(join(f.root, ".waggle-lock")), false);
 });
 
+test("Ctrl+C while setup waits on wrangler stops it before the next wrangler call", { skip: process.platform === "win32" && "no SIGINT to a child on Windows" }, async (t) => {
+  const f = fixture(t);
+  f.scene({});
+  // Storage's first lookup takes a while, as a real one can: Ctrl+C lands while setup waits on it.
+  const bin = join(f.root, "node_modules/wrangler/bin"), mark = join(f.root, "listing");
+  cpSync(join(bin, "wrangler.js"), join(bin, "real.cjs"));
+  writeFileSync(join(bin, "wrangler.js"), `
+    const fs = require("node:fs"), a = process.argv.slice(2);
+    if (a[0] === "kv" && a[1] === "namespace" && a[2] === "list") {
+      fs.appendFileSync(${JSON.stringify(mark)}, "x");
+      if (fs.readFileSync(${JSON.stringify(mark)}, "utf8").length === 2) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+    }
+    require("./real.cjs");
+  `);
+  const p = spawn(process.execPath, ["--import", "./fetch.mjs", "scripts/setup.mjs", "--agent", "--no-page", "--sites=none", "--timezone=UTC"], { cwd: f.root, env: f.env, stdio: "ignore" });
+  t.after(() => p.kill("SIGKILL"));
+  const exited = new Promise((ok) => p.once("exit", (code, signal) => ok({ code, signal })));
+  const count = () => existsSync(mark) ? readFileSync(mark, "utf8").length : 0;
+  for (let i = 0; i < 150 && count() < 2; i++) await new Promise((ok) => setTimeout(ok, 100));
+  assert.equal(count(), 2, "never reached storage");
+  p.kill("SIGINT"); // to setup itself, as an agent harness or kill -INT sends it
+  const { code, signal } = await exited;
+  assert.ok(signal === "SIGINT" || code === 130, `exit ${code} ${signal}`);
+  await new Promise((ok) => setTimeout(ok, 2000)); // the lookup finishes on its own
+  assert.deepEqual(f.argv().filter((a) => a[0] === "kv" && a[2] === "create"), []);
+});
+
 // A real terminal: the question reads it raw, so Ctrl+C arrives as a key for readline, not as a signal.
 const PTY = [
   "import os, pty, select, sys, time",

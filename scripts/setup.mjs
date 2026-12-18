@@ -130,6 +130,13 @@ function interrupted() {
 // Not in an update: it waits on git, npm and its own child synchronously, so a listener would never run and
 // would only swallow the signal; there the default stop is the right one (the child takes its own).
 if (!UPDATE) process.on("SIGINT", interrupted);
+// While setup waits on wrangler synchronously, the listener can't run until it returns, so the next calls
+// would still go out after Ctrl+C. There the default stop applies, as in an update.
+function blocking(run) {
+  const had = process.listeners("SIGINT").includes(interrupted);
+  if (had) process.off("SIGINT", interrupted);
+  try { return run(); } finally { if (had) process.on("SIGINT", interrupted); }
+}
 // Answers typed on the setup page arrive here by question id; whichever comes first wins.
 let QN = 0, PAGE_ON = false; const PAGEWAIT = new Map(); let STOPWATCH = null;
 const RUN = [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -199,7 +206,7 @@ function configFor(args, cwd) {
 }
 function wrangler(args, { cwd = ROOT, input, quiet = false } = {}) {
   if (!existsSync(WRANGLER)) die("Wrangler isn’t installed in this folder. Run npm ci in the Waggle folder, then run it again.");
-  const r = spawnSync(process.execPath, [WRANGLER, ...args, ...configFor(args, cwd)], { cwd, input, env: wranglerEnv(), encoding: "utf8", stdio: [input ? "pipe" : "inherit", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+  const r = blocking(() => spawnSync(process.execPath, [WRANGLER, ...args, ...configFor(args, cwd)], { cwd, input, env: wranglerEnv(), encoding: "utf8", stdio: [input ? "pipe" : "inherit", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }));
   if (r.error) die(`Couldn’t start wrangler: ${r.error.message}`);
   if (!quiet && r.stderr && r.status !== 0) process.stderr.write(r.stderr);
   const out = r.stdout || "", err = r.stderr || "";
@@ -269,7 +276,7 @@ async function account() {
     if (AGENT) say(REMOTE ? "WAGGLE_WAITING login-code: wrangler printed a link and a code below. Pass both on: the person opens the link on any device, enters the code and clicks Allow."
       : "WAGGLE_WAITING login: a Cloudflare sign-in page opened in the browser. Click Allow there.");
     // Inherited output, so wrangler's own sign-in link (and the device code) shows.
-    const r = spawnSync(process.execPath, [WRANGLER, "login", ...(REMOTE ? ["--device"] : [])], { cwd: ROOT, env: wranglerEnv(), stdio: "inherit" });
+    const r = blocking(() => spawnSync(process.execPath, [WRANGLER, "login", ...(REMOTE ? ["--device"] : [])], { cwd: ROOT, env: wranglerEnv(), stdio: "inherit" }));
     if (r.error) die(`Couldn’t start wrangler: ${r.error.message}`);
     if (r.status !== 0) die("Couldn’t sign in to Cloudflare.");
     who = wrangler(["whoami", "--json"], { quiet: true });
