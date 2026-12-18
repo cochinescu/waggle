@@ -142,6 +142,20 @@ test("a quiet live check doesn't count a row tied with the oldest on screen that
   assert.equal(r.V.gapAfter, undefined);
 });
 
+test("a live check keeps a late row that lands in front of the oldest on screen at its instant", async () => {
+  // the newest 50 on screen, oldest /v49 at 11:59:10; one newer view lands, and a late /a at 11:59:10 that sorts before /v49
+  const shown = Array.from({ length: 50 }, (_, k) => vrow(at(119e3 - k * 1e3), k));
+  const fresh = vrow(at(119.5e3), 98), late = [shown[49][0], "a.com", "/a", "", "DE", "desktop", "Safari", 1, "", "navigate"];
+  const r = await livePollOver(shown, [fresh, ...shown, late], { visits: { more: true, by: [["a.com", "DE", 50, 50]] } });
+  const keys = r.V.rows.map((x) => x.join("|"));
+  assert.ok(keys.includes(late.join("|")), "the late row is on screen"); // was dropped, and Load more skipped it and read /v49 again
+  assert.equal(r.V.rows.length, 52);
+  assert.deepEqual(r.V.by, [["a.com", "DE", 52, 52]]);
+  // the screen holds that instant's first rows, so Load more's keyset (skip as many as are here) reads nothing shown
+  assert.equal(r.V.rows.filter((x) => x[0] === late[0]).map((x) => x[2]).join(" "), "/a /v49");
+  assert.equal(r.V.gapAfter, undefined);
+});
+
 test("a live check cut short by a hidden tab reads its two minutes again", async () => {
   // 49 rows on screen from 11:58:00, last read 12:00; a late 11:59:59 lands, and the tab hides during the page under the oldest row
   const shown = Array.from({ length: 49 }, (_, k) => vrow(at(96e3 - k * 2e3), k)), late = vrow(at(119e3), 99);

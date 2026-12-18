@@ -899,9 +899,13 @@
           if (dk(q) !== here || last !== L || document.hidden) return;
         }
         if (more && more.visits && more.visits.rows) {
-          // At or under the oldest row on screen is Load more's, not new (its keyset reads the rest of that instant):
-          // when the feed is cut there, the check has joined up.
-          const rs = more.visits.rows, end = V.more ? V.rows[V.rows.length - 1][0] : "", keep = rs.filter((x) => x[0] > end);
+          // Under the oldest row on screen is Load more's, not new: when the feed is cut there, the check has joined up.
+          // At its instant Load more skips as many rows as the screen holds there, so the screen must hold that
+          // instant's first rows (in the feed's order): a row in front of one on screen is new, one behind them all is Load more's.
+          const rs = more.visits.rows, end = V.more ? V.rows[V.rows.length - 1][0] : "";
+          let cut = -1; const here0 = new Map(); for (const x of V.rows) if (x[0] === end) here0.set(rowKey(x), (here0.get(rowKey(x)) || 0) + 1);
+          got.concat(rs).forEach((x, k) => { const n = x[0] === end && here0.get(rowKey(x)); if (n) { here0.set(rowKey(x), n - 1); cut = k; } });
+          const keep = rs.filter((x, k) => x[0] > end || (x[0] === end && got.length + k < cut));
           got = got.concat(keep); rush = rs.length >= 50 && keep.length === rs.length; fresh = newOf(got); if (more.visits.sampled) V.sampled = true;
         }
       }
