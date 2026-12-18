@@ -168,7 +168,8 @@ const pasted = (text, all) => String(text).replace(/(^|[\s(\[<"'“‘`])https?:
 // several when no other site is named (“from alpha.com and charlie.com”).
 export function askScope(text, all, seen) {
   const t = pasted(text, all), [sites, rest, src] = siteScope(t, all);
-  const from = seen && sites.some((s) => !src.includes(s)) ? src.filter((s) => seen.map(String).includes(s)) : [];
+  // A source site counts through every host of it the data has (alpha.com, blog.alpha.com), as main read it.
+  const from = seen && sites.some((s) => !src.includes(s)) ? src.flatMap((s) => seen.map(String).filter((r) => r === s || r.endsWith("." + s))) : [];
   return { sites, paths: askPaths(t), refs: seen ? [...new Set([...from, ...askRefs(rest, seen)])].slice(0, 5) : [] };
 }
 const scoped = (x) => !!(x.sites.length || x.paths.length || x.refs.length);

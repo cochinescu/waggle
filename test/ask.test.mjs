@@ -485,3 +485,14 @@ test("“from my blog” names the source as “from the blog” does", () => {
   assert.deepEqual(askScope("bravo.com visits from your “blog”", BB, seen).refs, ["blog.alpha.com"]);
   assert.deepEqual(askScope("bravo.com visits from reddit and my blog", BB, seen).refs.sort(), ["blog.alpha.com", "reddit.com"]);
 });
+
+test("a site after “from” is the source through its subdomains the data has", async () => {
+  const AB = ["alpha.com", "bravo.com"];
+  // was refs []: only the exact host alpha.com counted, and the data only has blog.alpha.com
+  assert.deepEqual(askScope("How much traffic to bravo.com from alpha.com?", AB, ["blog.alpha.com", "reddit.com"]).refs, ["blog.alpha.com"]);
+  assert.deepEqual(askScope("bravo.com visits from alpha.com", AB, ["alpha.com", "blog.alpha.com"]).refs, ["alpha.com", "blog.alpha.com"]);
+  assert.deepEqual(askScope("bravo.com visits from alpha.com", AB, ["notalpha.com", "alpha.com.evil.io"]).refs, []);
+  const env = { DEMO: (name) => (name === "askRefs" ? [{ r: "blog.alpha.com", views: 9 }] : name === "askDays" ? [{ d: "2026-12-01", views: 2, visits: 1 }] : []) };
+  const out = await askLookup(env, "How much traffic to bravo.com from alpha.com?", cfg({ sites: AB }), new Date("2026-12-02T12:00:00Z"));
+  assert.match(out, /^LOOKUP \(filter: site alpha\.com or bravo\.com; source blog\.alpha\.com;/);
+});
