@@ -476,3 +476,12 @@ test("a site joined to a source that is not one of ours is a source too", () => 
   // a word between the source and the site that joins nothing ends the list
   assert.deepEqual(askScope("bravo.com visits from reddit to alpha.com", ABC, seen).refs, ["reddit.com"]);
 });
+
+test("“from my blog” names the source as “from the blog” does", () => {
+  const BB = ["blog.alpha.com", "bravo.com"], seen = ["blog.alpha.com", "reddit.com"];
+  // was refs []: only “the” could stand between “from” and the site
+  assert.deepEqual(askScope("How many visits did bravo.com get from my blog?", BB, seen), { sites: ["bravo.com", "blog.alpha.com"], paths: [], refs: ["blog.alpha.com"] });
+  assert.deepEqual(askScope("bravo.com visits via our blog", BB, seen).refs, ["blog.alpha.com"]);
+  assert.deepEqual(askScope("bravo.com visits from your “blog”", BB, seen).refs, ["blog.alpha.com"]);
+  assert.deepEqual(askScope("bravo.com visits from reddit and my blog", BB, seen).refs.sort(), ["blog.alpha.com", "reddit.com"]);
+});

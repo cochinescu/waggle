@@ -106,11 +106,11 @@ export function siteScope(q, sites) {
   }
   return [out, qc, src];
 }
-// A site named right after a source word (“from alpha.com”, “via the blog”, “referred by alpha”), quoted or
+// A site named right after a source word (“from alpha.com”, “via the blog”, “from my blog”, “referred by alpha”), quoted or
 // bracketed or not (from “alpha.com”, via (alpha.com)).
-const FROM = /\b(?:from|via|referred by)\s+(?:the\s+)?["'“‘`(\[<]*$/;
+const FROM = /\b(?:from|via|referred by)\s+(?:(?:the|my|our|your)\s+)?["'“‘`(\[<]*$/;
 // What joins one source to the next: a comma, and, or, &, with the quotes and brackets around them.
-const AND = /^["'”’`)\]>]*(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or|&)\s+)(?:the\s+)?["'“‘`(\[<]*$/;
+const AND = /^["'”’`)\]>]*(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or|&)\s+)(?:(?:the|my|our|your)\s+)?["'“‘`(\[<]*$/;
 // The same list started by any source, ours or not (“from reddit and alpha.com”, “from reddit, google or
 // alpha.com”): after the last source word, single names (or a cut site) joined by commas, and, or, &, ending
 // in a join. Split, not one regex, so a long run of commas never backtracks.
@@ -118,8 +118,8 @@ const JOIN = /\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or|&)\s+/;
 function listed(before) {
   const ws = [...before.matchAll(/\b(?:from|via|referred by)\s+/g)], w = ws[ws.length - 1];
   if (!w) return false;
-  const parts = before.slice(w.index + w[0].length).replace(/["'“”‘’`()\[\]<>]/g, " ").split(JOIN).map((x) => x.trim().replace(/^the\s+/, ""));
-  return parts.length > 1 && /^(?:the)?$/.test(parts[parts.length - 1]) && parts.slice(0, -1).every((x) => /^(?:[a-z0-9][a-z0-9.-]*)?$/.test(x));
+  const parts = before.slice(w.index + w[0].length).replace(/["'“”‘’`()\[\]<>]/g, " ").split(JOIN).map((x) => x.trim().replace(/^(?:the|my|our|your)\s+/, ""));
+  return parts.length > 1 && /^(?:the|my|our|your)?$/.test(parts[parts.length - 1]) && parts.slice(0, -1).every((x) => /^(?:[a-z0-9][a-z0-9.-]*)?$/.test(x));
 }
 export const matchSites = (q, sites) => siteScope(q, sites)[0];
 // Stored strings come from visitors (paths, referrers, utm labels): only short tokens of safe characters
