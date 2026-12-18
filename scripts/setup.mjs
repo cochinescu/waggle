@@ -366,6 +366,8 @@ function checkSeed(c) {
   const on = [["ask", "Ask AI"], ["mcp", "Agent access"], ["searchConsole", "Search Console"]].filter(([k]) => seed[k]);
   for (const [k] of on) seed[k] = false;
   if (on.length) flagWarn(`${on.map(([, l]) => l).join(", ").replace(/, ([^,]*)$/, " and $1")} ${on.length > 1 ? "start" : "starts"} off after a reinstall. Switch ${on.length > 1 ? "them" : "it"} on again in Settings if you use ${on.length > 1 ? "them" : "it"}.`);
+  // Likewise your own visits: a copy from when they were Counted must not start storing them again.
+  if (!seed.leaveMeOut) { seed.leaveMeOut = true; flagWarn("Your own visits are left out again after a reinstall; set them to Counted in Settings if you want them."); }
   return seed;
 }
 

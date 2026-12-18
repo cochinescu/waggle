@@ -251,6 +251,18 @@ test("a reinstall starts Ask AI, Agent access and Search Console off, and says s
   assert.ok(done.warnings.some((w) => /Ask AI, Agent access and Search Console.*Settings/.test(w)), done.warnings);
 });
 
+test("a reinstall leaves your own visits out again, and says so", (t) => {
+  const f = fixture(t);
+  f.scene({});
+  // An old copy from when “Your own visits” was Counted: a reinstall must not start storing them by itself.
+  writeFileSync(join(f.root, "waggle.config.json"), JSON.stringify({ name: "", timezone: "UTC", sites: ["example.com"], leaveMeOut: false }));
+  const r = f.run(["--timezone=UTC"]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  for (const key of ["config", "config:last"]) assert.equal(f.kv(key).leaveMeOut, true, key);
+  const done = JSON.parse(r.stdout.match(/^WAGGLE_DONE (.*)$/m)[1]);
+  assert.ok(done.warnings.some((w) => /own visits.*Settings/.test(w)), done.warnings);
+});
+
 test("Settings reach KV from a private file, never as one long command-line argument", (t) => {
   const f = fixture(t);
   f.scene({});
