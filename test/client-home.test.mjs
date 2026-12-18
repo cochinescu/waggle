@@ -46,12 +46,31 @@ test("after a light read, Home still waits only for the site that never counted"
   runInNewContext(carry, { v: w, keep });
   assert.deepEqual(w.sites.filter(neverSeen).map((s) => s.site), []);
   assert.equal(w.sites.find((s) => s.site === "new.com").last, "2026-12-17T00:02:00.000Z");
-  // a site last seen 20 days ago has nothing in the 14 days: only its last visit, carried over, says it has counted
-  const old = { ...shapeRange([], null, ["old.com"], ["2026-12-17"]), light: true };
-  assert.equal(neverSeen(old.sites[0]), true); // the light read alone can't tell
-  runInNewContext(carry, { v: old, keep: { sites: [{ site: "old.com", views: 0, series: {}, last: "2026-11-27T10:00:00.000Z" }] } });
-  assert.equal(old.sites[0].last, "2026-11-27T10:00:00.000Z");
-  assert.equal(neverSeen(old.sites[0]), false);
+});
+
+test("on Last 7 days, a site seen only in the period before isn't waiting, after a light read too", async () => {
+  const { shapeRange } = await import("../console/src/query.js");
+  const neverSeen = runInNewContext(line("const neverSeen = ") + "\nneverSeen");
+  const carry = line("if \\(v\\.light && keep\\) ");
+  // 17 Dec, Last 7 days: the full read covers 11–17 Dec and the 7 days before; old.com was last seen 9 Dec
+  const days = Array.from({ length: 7 }, (_, i) => `2026-12-${11 + i}`), sites = ["old.com", "new.com"];
+  const prev = [{ site: "old.com", d: "2026-12-09", views: 1, visits: 1, people: 1, last: "2026-12-09T10:00:00Z" }];
+  const keep = shapeRange([], prev, sites, days, days); // as rangeTotals shapes it: span = the range's days
+  assert.equal(keep.sites.find((s) => s.site === "old.com").last, null); // the Worker sends the range's last visit only
+  assert.deepEqual(keep.sites.filter(neverSeen).map((s) => s.site), ["new.com"]); // was both: “waiting for first visit” beside 1 visit before
+  // the light read reads the range only, with no previous period: the full read's word carries over, light after light
+  let v = { ...shapeRange([], null, sites, days), light: true };
+  runInNewContext(carry, { v, keep });
+  assert.deepEqual(v.sites.filter(neverSeen).map((s) => s.site), ["new.com"]);
+  const w = { ...shapeRange([], null, sites, days), light: true };
+  runInNewContext(carry, { v: w, keep: v });
+  assert.deepEqual(w.sites.filter(neverSeen).map((s) => s.site), ["new.com"]);
+  assert.equal(w.sites.find((s) => s.site === "old.com").prev, null); // still no half-fresh comparison on its card
+  // old.com's own page says the same
+  const wait = (me) => runInNewContext(line("const neverSeen = ") + "\n" + line("const wait = r\\.includesNow && me") + "\nwait", { r: { includesNow: true }, me, v: {}, waitCard: () => "W" });
+  assert.equal(wait(keep.sites.find((s) => s.site === "old.com")), ""); // was a waiting card
+  assert.equal(wait(w.sites.find((s) => s.site === "old.com")), "");
+  assert.match(wait(keep.sites.find((s) => s.site === "new.com")), /W/);
 });
 
 // Visits · Today's live check, run as the page runs it, against a feed that answers like the visits query:

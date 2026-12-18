@@ -32,8 +32,9 @@
   const clock = (iso, tz) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(new Date(iso));
   const nice = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
   const hh = (h) => String(h).padStart(2, "0") + ":00";
-  // A site that has never counted: nothing in the range, no last visit, nothing in the 14 days the daily read covers.
-  const neverSeen = (s) => s.views === 0 && !s.last && !Object.values(s.series || {}).some((d) => d.views || d.visits);
+  // A site that has never counted: nothing in the range, no last visit, nothing in the 14 days the daily read covers,
+  // nothing in the period before (s.before: a full read saw some there, carried through light reads).
+  const neverSeen = (s) => s.views === 0 && !s.last && !s.before && !(s.prev && (s.prev.views || s.prev.visits)) && !Object.values(s.series || {}).some((d) => d.views || d.visits);
   // A range label inside a sentence: “today”, “last 7 days”, but dates keep their capitals (“10 Dec”, “October 2026”).
   const lowLabel = (l) => (/^\d/.test(l) || /\d{4}$/.test(l) ? l : l.toLowerCase());
   const W = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -612,7 +613,7 @@
       : `${fmt(tot)} visits, ${fmt(Math.round(tot / Math.max(1, (v.series || []).filter((d) => d.d >= r.first && d.d <= r.last).length || 1)))} a day`;
     const fail = `<p class="empty">Couldn’t load this just now.</p>`;
     const me = (v.sites || []).find((x) => x.site === z);
-    const wait = r.includesNow && me && me.views === 0 && !Object.values(me.series || {}).some((d) => d.views) ? `<div class="mt0">${waitCard(me, v)}</div>` : "";
+    const wait = r.includesNow && me && neverSeen(me) ? `<div class="mt0">${waitCard(me, v)}</div>` : "";
     return `${wait}<div class="bhead"><div><h1>${mark(z, "lg")}How ${esc(z)} is doing ${dayWord}</h1>
       <p class="built">Built from ${fmt(tot)} ${tot === 1 ? "visit" : "visits"} · <a href="https://${esc(z)}" target="_blank" rel="noopener">${esc(z)}</a> · ${esc(lowLabel(rlab))} · ${esc(clock(v.at, tz))}</p></div></div>
     <section class="grid4">
@@ -1566,7 +1567,7 @@
           const kat = (k) => (keep && keep.partAt && keep.partAt[k]) || (keep && keep.at);
           v.partAt = { total: v.total == null && keep && keep.total != null ? kat("total") : v.at, boards: v.light ? (keep && keep.partAt && keep.partAt.boards && keep.partAt.boards !== keep.at ? keep.partAt.boards : v.at) // a light check never re-reads the boards on purpose, so it doesn't make them “old”; boards that were already old stay old
             : v.boards == null && keep && keep.boards != null ? kat("boards") : v.at };
-          if (v.light && keep) { for (const k of ["series", "hours", "hoursPrev", "siteHours", "boards", "latest"]) v[k] = keep[k]; v.prevTotal = null; for (const s of v.sites || []) { const k = (keep.sites || []).find((x) => x.site === s.site); if (k) { s.series = { ...k.series, ...s.series }; s.last = s.last || k.last; } } } // no half-fresh comparison; each site keeps its 14 days and last visit, so neverSeen still knows it
+          if (v.light && keep) { for (const k of ["series", "hours", "hoursPrev", "siteHours", "boards", "latest"]) v[k] = keep[k]; v.prevTotal = null; for (const s of v.sites || []) { const k = (keep.sites || []).find((x) => x.site === s.site); if (k) { s.series = { ...k.series, ...s.series }; s.last = s.last || k.last; s.before = !!(k.before || (k.prev && (k.prev.views || k.prev.visits))); } } } // no half-fresh comparison; each site keeps its 14 days, last visit and whether the period before had any, so neverSeen still knows it
           if (v.total == null) { v.total = keep ? keep.total : null; v.prevTotal = keep ? keep.prevTotal : null; v.sites = keep ? keep.sites : null; v.series = keep ? keep.series : null; }
           let old = false; // any part standing in from older numbers marks the boards as old, so banner and toast speak
           if (!v.light) for (const k of ["hours", "hoursPrev", "siteHours", "boards", "latest"]) if (v[k] == null && keep && keep[k] != null) { v[k] = keep[k]; old = true; }
