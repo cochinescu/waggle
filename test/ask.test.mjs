@@ -454,3 +454,15 @@ test("a path after a host and its port is a page", () => {
   assert.deepEqual(askPaths("How is example.xn--p1ai:443/docs today?"), ["/docs"]);
   assert.deepEqual(askPaths("on 11:30/45 and mobile/desktop"), []); // a time is no host
 });
+
+test("a subdomain of a site is that site, as the collector counts it", () => {
+  const AB = ["alpha.com", "bravo.com"];
+  // was sites []: the label before alpha.com read as another hostname, so the site on screen was used
+  assert.deepEqual(askScope("How is shop.alpha.com/pricing doing?", AB), { sites: ["alpha.com"], paths: ["/pricing"], refs: [] });
+  assert.deepEqual(matchSites("how is www.shop.alpha.com doing", AB), ["alpha.com"]);
+  // a subdomain after a source word is a source host, not the site; and other hostnames stay out
+  assert.deepEqual(matchSites("visits from news.alpha.com", AB), []);
+  assert.deepEqual(matchSites("how is acme.dev doing", ["acme.com"]), []);
+  assert.deepEqual(matchSites("how is my-alpha.com doing", AB), []);
+  assert.deepEqual(matchSites("how are the blogs doing", SITES), []);
+});

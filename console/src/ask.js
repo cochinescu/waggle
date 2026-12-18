@@ -86,7 +86,11 @@ export function siteScope(q, sites) {
     .replace(/(?<![a-z0-9.-])www\./g, "");
   const out = [], src = [], at = [];
   for (const [tok, site] of siteTokens(sites)) { // every name of a matched site is cut, not only the first found
-    const cut = qc.replace(new RegExp("(?<![a-z0-9-]|[a-z0-9]\\.)" + tok.split("").join("[^a-z0-9]*") + "(?![a-z0-9-]|\\.[a-z0-9])", "g"), (m, i) => {
+    // The whole host may come with labels before it: shop.alpha.com is alpha.com, as the collector counts it,
+    // unless it follows a source word (“from news.alpha.com” is a referring host).
+    const sub = tok === letters(site) && String(site).includes(".") ? "((?:[a-z0-9-]+\\.)+)?" : "()";
+    const cut = qc.replace(new RegExp("(?<![a-z0-9-]|[a-z0-9]\\.)" + sub + tok.split("").join("[^a-z0-9]*") + "(?![a-z0-9-]|\\.[a-z0-9])", "g"), (m, pre, i) => {
+      if (pre && FROM.test(qc.slice(0, i))) return m;
       at.push([i, i + m.length, site]);
       return " ".repeat(m.length); // same length, so every cut keeps its place in qc
     });
