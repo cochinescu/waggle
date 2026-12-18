@@ -100,7 +100,7 @@ export function siteScope(q, sites) {
   // the source before it (“from alpha.com and charlie.com”, “from alpha.com, charlie.com”).
   let last = null;
   for (const [i, end, site] of at.sort((a, b) => a[0] - b[0])) {
-    const isSrc = FROM.test(qc.slice(0, i)) || !!last && last[1] && AND.test(qc.slice(last[0], i));
+    const isSrc = FROM.test(qc.slice(0, i)) || !!last && last[1] && AND.test(qc.slice(last[0], i)) || listed(qc.slice(0, i));
     if (isSrc && !src.includes(site)) src.push(site);
     last = [end, isSrc];
   }
@@ -111,6 +111,16 @@ export function siteScope(q, sites) {
 const FROM = /\b(?:from|via|referred by)\s+(?:the\s+)?["'“‘`(\[<]*$/;
 // What joins one source to the next: a comma, and, or, &, with the quotes and brackets around them.
 const AND = /^["'”’`)\]>]*(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or|&)\s+)(?:the\s+)?["'“‘`(\[<]*$/;
+// The same list started by any source, ours or not (“from reddit and alpha.com”, “from reddit, google or
+// alpha.com”): after the last source word, single names (or a cut site) joined by commas, and, or, &, ending
+// in a join. Split, not one regex, so a long run of commas never backtracks.
+const JOIN = /\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or|&)\s+/;
+function listed(before) {
+  const ws = [...before.matchAll(/\b(?:from|via|referred by)\s+/g)], w = ws[ws.length - 1];
+  if (!w) return false;
+  const parts = before.slice(w.index + w[0].length).replace(/["'“”‘’`()\[\]<>]/g, " ").split(JOIN).map((x) => x.trim().replace(/^the\s+/, ""));
+  return parts.length > 1 && /^(?:the)?$/.test(parts[parts.length - 1]) && parts.slice(0, -1).every((x) => /^(?:[a-z0-9][a-z0-9.-]*)?$/.test(x));
+}
 export const matchSites = (q, sites) => siteScope(q, sites)[0];
 // Stored strings come from visitors (paths, referrers, utm labels): only short tokens of safe characters
 // reach the model, and a token that reads like a run of instruction words is dropped altogether.

@@ -466,3 +466,13 @@ test("a subdomain of a site is that site, as the collector counts it", () => {
   assert.deepEqual(matchSites("how is my-alpha.com doing", AB), []);
   assert.deepEqual(matchSites("how are the blogs doing", SITES), []);
 });
+
+test("a site joined to a source that is not one of ours is a source too", () => {
+  const ABC = ["alpha.com", "bravo.com", "charlie.com"], seen = ["reddit.com", "alpha.com", "charlie.com", "google.com"];
+  // was refs [reddit.com]: only a site of ours could start the list
+  assert.deepEqual(askScope("How many visits did bravo.com get from Reddit and alpha.com?", ABC, seen).refs.sort(), ["alpha.com", "reddit.com"]);
+  assert.deepEqual(askScope("bravo.com visits from reddit, google or alpha.com", ABC, seen).refs.sort(), ["alpha.com", "google.com", "reddit.com"]);
+  assert.deepEqual(askScope("bravo.com visits from alpha.com, reddit and charlie.com", ABC, seen).refs.sort(), ["alpha.com", "charlie.com", "reddit.com"]);
+  // a word between the source and the site that joins nothing ends the list
+  assert.deepEqual(askScope("bravo.com visits from reddit to alpha.com", ABC, seen).refs, ["reddit.com"]);
+});
