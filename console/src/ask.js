@@ -72,56 +72,17 @@ export function siteTokens(sites) {
   const n = new Map(); for (const [x] of pairs) n.set(x, (n.get(x) || 0) + 1);
   return pairs.filter(([x]) => n.get(x) === 1).sort((a, b) => b[0].length - a[0].length || a[0].localeCompare(b[0]));
 }
-// Where a page path starts: not after a letter or digit (the slash in mobile/desktop or 11/30 is not one),
-// unless that is a hostname's TLD or its port (example.com/pricing, example.xn--p1ai/pricing, example.com:8080/pricing). Any other character
-// may come before it (“/pricing,/docs”, `/pricing`, [/pricing], page:/pricing).
-const PATH_AT = String.raw`(?:(?<![a-z0-9])|(?<=\.(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})(?::\d{1,5})?))`;
-// → the configured sites the question names, and the question without those names. Longest names first,
-// and a matched name is taken out, so “blog.example.com” never also counts as example.com. A name is a
-// whole word, however it is punctuated (blog.example.com, blog example): “chat” is not found in chatgpt.
-// Nor is it a label of another hostname: acme.dev and news.example.com are not acme.com or example.com.
-// A hyphen joins labels too: alpha-shop.com and my-alpha.com are not alpha.com.
-export function siteScope(q, sites) {
-  let qc = String(q).toLowerCase().replace(new RegExp(PATH_AT + "\\/[a-z0-9/_.-]*", "g"), " ") // a page path (/docs) is never a site name
-    .replace(/(?<![a-z0-9.-])www\./g, "");
-  const out = [], src = [], at = [];
-  for (const [tok, site] of siteTokens(sites)) { // every name of a matched site is cut, not only the first found
-    // The whole host may come with labels before it: shop.alpha.com is alpha.com, as the collector counts it,
-    // unless it follows a source word (“from news.alpha.com” is a referring host).
-    const sub = tok === letters(site) && String(site).includes(".") ? "((?:[a-z0-9-]+\\.)+)?" : "()";
-    const cut = qc.replace(new RegExp("(?<![a-z0-9-]|[a-z0-9]\\.)" + sub + tok.split("").join("[^a-z0-9]*") + "(?![a-z0-9-]|\\.[a-z0-9])", "g"), (m, pre, i) => {
-      if (pre && FROM.test(qc.slice(0, i))) return m;
-      at.push([i, i + m.length, site]);
-      return " ".repeat(m.length); // same length, so every cut keeps its place in qc
-    });
-    if (cut !== qc) { if (!out.includes(site)) out.push(site); qc = cut; }
+// → the configured sites the question names. Longest names first, and a matched name is taken out of the
+// question, so “blog.example.com” never also counts as example.com.
+export function matchSites(q, sites) {
+  let qc = letters(String(q).replace(/\/[A-Za-z0-9/_.-]*/g, " ")); // a page path (/docs) is never a site name
+  const out = [];
+  for (const [tok, site] of siteTokens(sites)) {
+    if (out.includes(site) || !qc.includes(tok)) continue;
+    out.push(site); qc = qc.split(tok).join(" ");
   }
-  // In the order they are written: a name right after a source word is a source, and so is one joined to
-  // the source before it (“from alpha.com and charlie.com”, “from alpha.com, charlie.com”).
-  let last = null;
-  for (const [i, end, site] of at.sort((a, b) => a[0] - b[0])) {
-    const isSrc = FROM.test(qc.slice(0, i)) || !!last && last[1] && AND.test(qc.slice(last[0], i)) || listed(qc.slice(0, i));
-    if (isSrc && !src.includes(site)) src.push(site);
-    last = [end, isSrc];
-  }
-  return [out, qc, src];
+  return out;
 }
-// A site named right after a source word (“from alpha.com”, “via the blog”, “from my blog”, “referred by alpha”), quoted or
-// bracketed or not (from “alpha.com”, via (alpha.com)).
-const FROM = /\b(?:from|via|referred by)\s+(?:(?:the|my|our|your)\s+)?["'“‘`(\[<]*$/;
-// What joins one source to the next: a comma, and, or, &, with the quotes and brackets around them.
-const AND = /^["'”’`)\]>]*(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or|&)\s+)(?:(?:the|my|our|your)\s+)?["'“‘`(\[<]*$/;
-// The same list started by any source, ours or not (“from reddit and alpha.com”, “from reddit, google or
-// alpha.com”): after the last source word, single names (or a cut site) joined by commas, and, or, &, ending
-// in a join. Split, not one regex, so a long run of commas never backtracks.
-const JOIN = /\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or|&)\s+/;
-function listed(before) {
-  const ws = [...before.matchAll(/\b(?:from|via|referred by)\s+/g)], w = ws[ws.length - 1];
-  if (!w) return false;
-  const parts = before.slice(w.index + w[0].length).replace(/["'“”‘’`()\[\]<>]/g, " ").split(JOIN).map((x) => x.trim().replace(/^(?:the|my|our|your)\s+/, ""));
-  return parts.length > 1 && /^(?:the|my|our|your)?$/.test(parts[parts.length - 1]) && parts.slice(0, -1).every((x) => /^(?:[a-z0-9][a-z0-9.-]*)?$/.test(x));
-}
-export const matchSites = (q, sites) => siteScope(q, sites)[0];
 // Stored strings come from visitors (paths, referrers, utm labels): only short tokens of safe characters
 // reach the model, and a token that reads like a run of instruction words is dropped altogether.
 const ORDER = /\b(ignore|disregard|forget|instruction|instructions|prompt|system|assistant|pretend|override|previous|respond|reply|answer|say|tell|write|output|repeat|you|your)\b/;
@@ -130,7 +91,7 @@ const ORDER = /\b(ignore|disregard|forget|instruction|instructions|prompt|system
 export const wordy = (v) => { const raw = String(v || ""); if (!/\s|%20|\+/i.test(raw)) return false; const w = raw.toLowerCase().replace(/%20|\+/g, " ").split(/\s+/).filter(Boolean); return w.length >= 3 && w.some((x) => ORDER.test(x.replace(/[^a-z]/g, ""))); };
 export const safe = (v, n) => (wordy(v) ? "(label)" : String(v || "").replace(/[^A-Za-z0-9/_.*-]/g, "").slice(0, n));
 // Page prefixes named in the question (“/pricing”), at most three.
-export const askPaths = (q) => [...new Set(String(q).match(new RegExp(PATH_AT + "\\/[A-Za-z0-9/_.-]{2,60}", "gi")) || [])].slice(0, 3);
+export const askPaths = (q) => [...new Set(String(q).match(/\/[A-Za-z0-9/_.-]{2,60}/g) || [])].slice(0, 3);
 // Referrer hosts seen in the data that the question names (a label of 4+ letters, not a generic word).
 const qwords = (q) => new Set(String(q).toLowerCase().match(/[a-z][a-z0-9-]{3,}/g) || []);
 export const wantRefs = (q) => [...qwords(q)].some((w) => !SKIP.has(w));
@@ -154,24 +115,15 @@ export function askDay(q, tz, now = new Date()) {
 // What one question names: its sites, pages and sources (sources from the referrers seen).
 // A pasted address (https://example.com/pricing) is read without its scheme, so the host is a site and
 // the rest a path; with it, “//example.com/pricing” was taken whole as a page of the site on screen.
-// Only a standalone address counts (after a space, bracket or quote; not /proxy/https://…), and one for a site that isn't ours is dropped
+// Only a standalone address counts (not /proxy/https://…), and one for a site that isn't ours is dropped
 // whole, so its path never becomes a page of the site on screen.
 // The host must be one of ours exactly (www. aside), never a fuzzy name match (notbeta.com is not beta.com),
-// and only the path is kept: ?next=/signup is not a second page. A closing bracket or quote ends the host: (https://bravo.com) is bravo.com.
-const pasted = (text, all) => String(text).replace(/(^|[\s(\[<"'“‘`])https?:\/\/([^\s/?#)\]>"'”’`]+)([^\s?#]*)\S*/gi, (m, gap, host, path) => {
+// and only the path is kept: ?next=/signup is not a second page.
+const pasted = (text, all) => String(text).replace(/(^|\s)https?:\/\/([^\s/?#]+)([^\s?#]*)\S*/gi, (m, gap, host, path) => {
   const h = host.toLowerCase().replace(/^www\./, "").replace(/:\d+$/, ""), site = (all || []).find((x) => String(x).toLowerCase() === h);
   return gap + (site ? site + path : "");
 });
-// Sources are read from the question without the site names: “the blog” is the site, not also the referrer blog.example.com.
-// Of two or more sites named, one right after “from” (or via, referred by) is also the source, when the data
-// has it as one: “bravo.com from alpha.com”. A single site after “from” is the site only, and so are
-// several when no other site is named (“from alpha.com and charlie.com”).
-export function askScope(text, all, seen) {
-  const t = pasted(text, all), [sites, rest, src] = siteScope(t, all);
-  // A source site counts through every host of it the data has (alpha.com, blog.alpha.com), as main read it.
-  const from = seen && sites.some((s) => !src.includes(s)) ? src.flatMap((s) => seen.map(String).filter((r) => r === s || r.endsWith("." + s))) : [];
-  return { sites, paths: askPaths(t), refs: seen ? [...new Set([...from, ...askRefs(rest, seen)])].slice(0, 5) : [] };
-}
+export function askScope(text, all, seen) { const t = pasted(text, all); return { sites: matchSites(t, all), paths: askPaths(t), refs: seen ? askRefs(t, seen) : [] }; }
 const scoped = (x) => !!(x.sites.length || x.paths.length || x.refs.length);
 // o.site = the site page the question was asked on (scopes the lookup when the question names no site);
 // o.prevs = earlier questions, newest first. A question that names a site, page or source uses only its
