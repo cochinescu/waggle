@@ -80,7 +80,8 @@ export function cleanPath(p) {
     .replace(/[\s\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, "").slice(0, 300); // no whitespace or control characters
 
   if (!s.startsWith("/")) s = "/" + s;
-  s = s.split("/").map((seg) => (idLike(seg) ? "*" : seg)).join("/");
+  // A kept handle or scope is stored as it reads (@babel, not %40babel), so both spellings are one page.
+  s = s.split("/").map((seg) => (idLike(seg) ? "*" : decode(seg)[0] === "@" ? decode(seg) : seg)).join("/");
   return s.slice(0, 200) || "/";
 }
 

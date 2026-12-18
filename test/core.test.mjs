@@ -381,3 +381,12 @@ test("a path part with @ is collapsed when it holds an address; handles and pack
   ];
   for (const [p, want] of cases) assert.equal(cleanPath(p), want, p);
 });
+
+test("a handle or scope sent encoded is stored as the same page as the plain one, and Ask reads it back", async () => {
+  const { safe, askPaths } = await import("../console/src/ask.js");
+  for (const p of ["/package/%40babel/core", "/%40alice", "/%40alice/my-first-post"])
+    assert.equal(cleanPath(p), cleanPath(decodeURIComponent(p)), p); // was /package/%40babel/core: two rows for one page
+  const stored = cleanPath("/package/%40babel/core");
+  assert.equal(safe(stored, 80), stored); // was /package/40babel/core in Ask's answer
+  assert.deepEqual(askPaths(`how is ${stored} doing`), [stored]); // asking about the page Ask named reads that one page
+});
