@@ -257,6 +257,16 @@ test("Ask names each value of a multi-value Visits filter on its own", async () 
   assert.equal(askVals("fp", ["/please+", "/re/ply+:hello"]), "(label)");
 });
 
+test("a word inside a page path names no site and no source", () => {
+  // asked on social.example: /@alice is a page there, not alice.com; /@github is a page, not a github.com source
+  assert.deepEqual(askScope("Views of /@alice today?", ["social.example", "alice.com"], []), { sites: [], paths: ["/@alice"], refs: [] }); // was sites: alice.com
+  assert.deepEqual(askScope("Views of /@github today?", ["social.example"], ["github.com"]), { sites: [], paths: ["/@github"], refs: [] }); // was refs: github.com
+  assert.deepEqual(askScope("how is /docs/reddit doing", SITES, ["reddit.com"]).refs, []);
+  // named outside a path, they still count
+  assert.deepEqual(askScope("visits from github to /@alice", ["social.example"], ["github.com"]), { sites: [], paths: ["/@alice"], refs: ["github.com"] });
+  assert.deepEqual(askScope("how is alice.com/@bob doing", ["social.example", "alice.com"], []).sites, ["alice.com"]);
+});
+
 test("a pasted address names its site and its page", async () => {
   assert.deepEqual(askScope("how is https://blog.example.com/pricing doing", SITES), { sites: ["blog.example.com"], paths: ["/pricing"], refs: [] });
   assert.deepEqual(askScope("HTTP://example.com/docs/setup today", SITES), { sites: ["example.com"], paths: ["/docs/setup"], refs: [] });
