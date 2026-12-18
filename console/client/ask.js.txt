@@ -54,7 +54,7 @@ export function askPanel(page, {
   // that reads like a run of instruction words is dropped (same rule as the Worker's lookup).
   const ORDER = /\b(ignore|disregard|forget|instruction|instructions|prompt|system|assistant|pretend|override|previous|respond|reply|answer|say|tell|write|output|repeat|you|your)\b/;
   const wordy = (v) => { const raw = String(v || ""); if (!/\s|%20|\+/i.test(raw)) return false; const w = raw.toLowerCase().replace(/%20|\+/g, " ").split(/\s+/).filter(Boolean); return w.length >= 3 && w.some((x) => ORDER.test(x.replace(/[^a-z]/g, ""))); };
-  const askSafe = (v, n) => (wordy(v) ? "(label)" : String(v || "").replace(/[^A-Za-z0-9/_.*:-]/g, "").slice(0, n));
+  const askSafe = (v, n) => (wordy(v) ? "(label)" : String(v || "").replace(/[^A-Za-z0-9/_.*:@-]/g, "").slice(0, n));
   // A filter can hold several values (shared/filters.js): each is named on its own, never run together.
   // The whole list is checked first, in the address's own form (raw, %2C kept): as main did, and again with commas
   // and slashes read as word gaps, so instruction words split across values or path parts (“/reply+,/say+:hello”) are still dropped.
@@ -124,7 +124,7 @@ export function askPanel(page, {
   function peakHour() { const L = page.last; if (!L || !L.hours) return null; const h = L.hours.hours.map((x) => (x ? x.visits : 0)), m = Math.max(...h); return m ? { h: h.indexOf(m), n: m } : null; }
   function askSugs() {
     const w = askWhere(), L = page.last, r = L && L.range, day = r && r.kind === "day";
-    const rl = !r ? "lately" : day ? (r.includesNow ? "today" : r.label === "Yesterday" ? "yesterday" : "on " + nice(r.to)) : /^\d/.test(r.label) ? "in " + r.label : r.label.toLowerCase().replace(/^last /, "in the last ").replace(/^this month$/, "this month");
+    const rl = !r ? "lately" : day ? (r.includesNow ? "today" : r.label === "Yesterday" ? "yesterday" : "on " + nice(r.to)) : /^\d|\d{4}$/.test(r.label) ? "in " + r.label : r.label.toLowerCase().replace(/^last /, "in the last ").replace(/^this month$/, "this month");
     const pk = day ? peakHour() : null, peak = pk ? hh(pk.h) : null;
     if (w.v === "site") return [peak ? `What happened on ${w.name} at ${peak}?` : `How is ${w.name} doing ${rl}?`, `Where do ${w.name}’s visits come from?`, `How does ${w.name} compare with the period before?`];
     const lead = L && L.sites ? L.sites.slice().sort((a, b) => b.visits - a.visits)[0] : null;
@@ -147,7 +147,7 @@ export function askPanel(page, {
     const z = c.z || s.z || null;
     if (z && !all.includes(z)) return "";
     if (z && L.site && z !== L.site) return ""; // another site's numbers aren't on this screen
-    const rl = /^\d/.test(r.label) ? r.label : r.label.toLowerCase();
+    const rl = /^\d|\d{4}$/.test(r.label) ? r.label : r.label.toLowerCase();
     const hour = Number.isInteger(c.h) && c.h >= 0 && c.h < 24 ? c.h : null, hl = hour != null ? hh(hour) : "";
     const one = z ? " · " + esc(z) : "", cc = z ? color(z) : "";
     const bars = (rowsIn, unit, tot = rowsIn.reduce((a, x) => a + Math.max(0, x.n), 0)) => {

@@ -16,7 +16,7 @@ Per page view, in Cloudflare Analytics Engine:
 - the calendar day it was counted on (so people stay counted per day if you change the timezone later)
 - country (from Cloudflare’s edge, not stored as an IP)
 - device type (desktop, mobile, tablet) and browser family
-- whether it was a visit (arrived from elsewhere) or a move within the site
+- whether it was a visit (arrived from elsewhere) or a move within the site, and the navigation type (link, reload, back)
 - a daily people hash (below), and the time
 
 Your site can also send named events. Undated browser events carry the same page and device fields and daily hash as page views. Keyed server events can add an amount and currency. If your site sends a start date for an event, Waggle stores the site, event name, receipt time, start day, age in days, and any amount and currency. Those rows carry no path, referrer, people hash, country, device or browser. Funnels use start days for group estimates. Avoid personal information in event names and paths.
@@ -27,7 +27,7 @@ No cookies, no local IDs, no visitor IP addresses, no full user agents.
 
 ## Paths: what’s collapsed, and how to keep a route out
 
-Before a path is stored, each part of it is decoded and checked for things that look like tokens: UUIDs, long hex strings (16+), numbers of 7 or more digits, short codes that mix letters and digits (`a8Kz2Q`, `x7k2p9`), long strings of random case, JWT-like dotted strings and email addresses. Those parts become `*`. Readable names stay whatever their case, script or length (`/wiki/History_of_the_United_States`, `/о-нас`, `/posts/2026-11-30-What-We-Learned.html`).
+Before a path is stored, each part of it is decoded and checked for things that look like tokens: UUIDs, long hex strings (16+), a number of 7 or more digits on its own (8 or more inside a name), codes of 6 or more characters with letters and digits interleaved (`a8Kz2Q`, `x7k2p9`), long strings of random case, JWT-like dotted strings and email addresses. Those parts become `*`. Readable names stay whatever their case, script or length (`/wiki/History_of_the_United_States`, `/о-нас`, `/posts/2026-11-30-What-We-Learned.html`).
 
 This is a heuristic. It can’t know that `/invite/sunflower` or `/customers/acme-corp` is private. For routes like those, have the page send a template instead of its address, and the real path never leaves the browser:
 
@@ -39,7 +39,7 @@ or `data-waggle-path="/invite/:code"` on that page’s `<html>`, or `<script>win
 
 ## How people are counted
 
-A person counts once a day per site. The hash is SHA-256 of a random daily salt, the IP, the user agent and the site, cut to 96 bits. The salt lives in your KV store for about 49 hours and is then deleted, so the hash can’t be recomputed, reversed or linked across days or sites. Each day’s salt is made once, by the collector’s hourly job (and by setup for the first two days), never on a visitor’s request. If it isn’t there yet, the view still counts without a hash and the console marks that day’s people as “about”.
+A person counts once a day per site. The hash is SHA-256 of a random daily salt, the IP, the user agent and the site, cut to 96 bits. The salt lives in your KV store for about 49 hours (up to about a day longer if you change the timezone to one further west) and is then deleted, so the hash can’t be recomputed, reversed or linked across days or sites. Each day’s salt is made once, by the collector’s hourly job (and by setup for the first two days), never on a visitor’s request. If it isn’t there yet, the view still counts without a hash and the console marks that day’s people as “about”.
 
 ## Floods
 
@@ -49,11 +49,11 @@ To stop one network flooding one site, the collector hands the visitor’s IP ad
 
 Opening the console adds a keyed hash of the IP it’s opened from (HMAC-SHA-256 with a secret made at install; IPv6 by /64) to a short list in your KV store (up to 20 networks), kept for 7 days after you last open it there. It takes up to about six minutes to start working. Views from that network are left out of your numbers. The collector keeps a bare marker (the site and time, with no path, source or device) so the waiting screen can show that your visit arrived. The hash can’t be turned back into an IP without the secret. Everyone else on that network is left out too, so Settings lists how many networks are marked (by a short id, never the address) and can forget all but the one you’re on. A network reached through a shared relay (iCloud Private Relay, Cloudflare WARP) is never marked. Switch it off in Settings.
 
-For a single browser instead, open any page of a site with `?waggle-ignore=1`. That stores `waggle-ignore` in the site’s localStorage on that browser, and the snippet then sends nothing. `?waggle-ignore=0` shows a small note with a **Count me again** button; nothing changes until you click it, so a link someone sends you can’t switch counting back on. Browser storage is per address, so `www.example.com` and `shop.example.com` each need their own. `localhost`, `.local` and IP addresses never count.
+For a single browser instead, open any page of a site with `?waggle-ignore=1`. That stores `waggle-ignore` in the site’s localStorage on that browser, and the snippet then sends nothing. `?waggle-ignore=0` shows a small note with a **Count me again** button; nothing changes until you click it, so a link someone sends you can’t switch counting back on. Browser storage is per address, so `www.example.com` and `shop.example.com` each need their own. `localhost`, `.local` and IP addresses never count. A browser that blocks storage for the site altogether isn’t counted either: the snippet can’t read the opt-out there, so it sends nothing.
 
 ## Ask (off unless you switch it on)
 
-When you switch Ask on in Settings and ask a question, the question, your last few questions and answers in that chat, and the numbers on your screen (totals, top pages, sources, countries, devices, latest page views) go to Workers AI in your own Cloudflare account. If the question names one of your sites, a referring site or a page, the console Worker adds the matching page views from the last 30 days and their daily totals; page paths and sources are reduced to plain characters first. Nothing leaves Cloudflare and nothing is sent to Waggle or anyone else. The chat itself is kept only in that browser tab (session storage) and gone when the tab closes; your settings store keeps a count of today’s questions for two days.
+When you switch Ask on in Settings and ask a question, the question, your last few questions and answers in that chat, and the numbers on your screen (totals, top pages, sources, countries, devices, latest page views) go to Workers AI in your own Cloudflare account. If the question names one of your sites, a referring site or a page, the console Worker adds the matching page views from the last 30 days, totals for the last 92 days and daily totals for up to 35 of them; page paths and sources are reduced to plain characters first. Nothing leaves Cloudflare and nothing is sent to Waggle or anyone else. The chat itself is kept only in that browser tab (session storage) and gone when the tab closes; your settings store keeps a count of today’s questions for two days.
 
 ## Who can see the stats
 

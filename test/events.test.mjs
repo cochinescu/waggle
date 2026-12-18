@@ -113,6 +113,16 @@ test("ordered steps choose the first later match within the same day", () => {
   assert.equal(JSON.stringify(data).includes('"person"'), false);
 });
 
+test("a page step typed with an encoded @ matches the page as the collector stores it, old rows too", () => {
+  // the collector now stores /package/%40babel/core as /package/@babel/core; rows from before it keep the %40
+  const stored = page("/package/@babel/core"), old = page("/package/%40babel/core");
+  const data = funnelRows([
+    hit(d, 1, "a", a), hit(d, 2, "a", stored), hit(d, 1, "b", a), hit(d, 2, "b", old),
+  ], [], x, "2026-12-10");
+  for (const step of [old, stored, page("/package/%40babel/*")]) assert.deepEqual(funnelStats(data, funnel([a, step])).counts, [2, 2], step.key); // was [2, 1] for each
+  assert.deepEqual(funnelCatalog(data).filter((s) => s.kind === "page").map((s) => s.key).sort(), ["/package/@babel/core", "/pricing"]); // one page, as it reads
+});
+
 test("visits restart at arrivals and never borrow a later visit’s steps", () => {
   const data = funnelRows([
     hit(d, 1, "a", page("/"), { visit: "1" }), hit(d, 2, "a", a),
