@@ -122,21 +122,24 @@ function reader() {
   RL.on("SIGINT", interrupted); // a TTY reads raw here: without this, Ctrl+C only pauses the reader and setup carries on
 }
 // Ctrl+C, at a question or anywhere else: the setup page says so too, instead of waiting on an answer nobody reads.
-function interrupted() {
+// Node runs it only when setup yields: a stop asked for while setup waits on wrangler lands at the next
+// call's start (wrangler() yields first), so the last call's own bookkeeping is done and no new call starts.
+let STOPPING = false, HOLD = 0;
+function interrupted() { STOPPING = true; if (!HOLD) stopNow(); }
+function stopNow() {
   say("");
   emit({ t: "fail", text: "Setup was stopped (Ctrl+C). Run npm run setup again to pick up." });
-  process.exit(130);
+  process.exit(130); // the exit handlers still run: the lock and any private temp file go
 }
+// Bookkeeping that awaits (recording a Worker just deployed): a Ctrl+C meanwhile stops once it is done.
+async function held(run) {
+  HOLD++;
+  try { return await run(); } finally { HOLD--; if (STOPPING && !HOLD) stopNow(); }
+}
+const settle = () => new Promise((ok) => setImmediate(ok)).then(() => { if (STOPPING && !HOLD) stopNow(); });
 // Not in an update: it waits on git, npm and its own child synchronously, so a listener would never run and
 // would only swallow the signal; there the default stop is the right one (the child takes its own).
 if (!UPDATE) process.on("SIGINT", interrupted);
-// While setup waits on wrangler synchronously, the listener can't run until it returns, so the next calls
-// would still go out after Ctrl+C. There the default stop applies, as in an update.
-function blocking(run) {
-  const had = process.listeners("SIGINT").includes(interrupted);
-  if (had) process.off("SIGINT", interrupted);
-  try { return run(); } finally { if (had) process.on("SIGINT", interrupted); }
-}
 // Answers typed on the setup page arrive here by question id; whichever comes first wins.
 let QN = 0, PAGE_ON = false; const PAGEWAIT = new Map(); let STOPWATCH = null;
 const RUN = [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -204,9 +207,11 @@ function configFor(args, cwd) {
   writeFileSync(ACCOUNT_CONFIG, accountConfig(state.accountId), PRIVATE);
   return ["--config", ACCOUNT_CONFIG];
 }
-function wrangler(args, { cwd = ROOT, input, quiet = false } = {}) {
+// Async only to yield first (see interrupted()): every call is awaited, and its result is handled before the next.
+async function wrangler(args, opts) { await settle(); return wranglerNow(args, opts); }
+function wranglerNow(args, { cwd = ROOT, input, quiet = false } = {}) {
   if (!existsSync(WRANGLER)) die("Wrangler isn’t installed in this folder. Run npm ci in the Waggle folder, then run it again.");
-  const r = blocking(() => spawnSync(process.execPath, [WRANGLER, ...args, ...configFor(args, cwd)], { cwd, input, env: wranglerEnv(), encoding: "utf8", stdio: [input ? "pipe" : "inherit", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 }));
+  const r = spawnSync(process.execPath, [WRANGLER, ...args, ...configFor(args, cwd)], { cwd, input, env: wranglerEnv(), encoding: "utf8", stdio: [input ? "pipe" : "inherit", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
   if (r.error) die(`Couldn’t start wrangler: ${r.error.message}`);
   if (!quiet && r.stderr && r.status !== 0) process.stderr.write(r.stderr);
   const out = r.stdout || "", err = r.stderr || "";
@@ -242,7 +247,7 @@ function save() {
 let TOKEN = null;
 function token() {
   if (TOKEN) return TOKEN;
-  const r = wrangler(["auth", "token", "--json"], { quiet: true });
+  const r = wranglerNow(["auth", "token", "--json"], { quiet: true }); // sync: it reads only the local login, nothing on the account
   TOKEN = r.ok ? tokenFrom(r.out) : null;
   if (!TOKEN) die("Couldn’t use your Cloudflare sign-in. Run npx wrangler login, then run setup again.");
   return TOKEN;
@@ -270,16 +275,17 @@ const REMOTE = process.argv.includes("--device") || (!process.argv.includes("--n
   || (process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY)));
 async function account() {
   step("Sign in to Cloudflare");
-  let who = wrangler(["whoami", "--json"], { quiet: true });
+  let who = await wrangler(["whoami", "--json"], { quiet: true });
   if (!who.ok) {
     note(REMOTE ? "Signing in to Cloudflare with a code (this machine has no browser of its own)…" : "Opening Cloudflare in your browser to sign in…");
     if (AGENT) say(REMOTE ? "WAGGLE_WAITING login-code: wrangler printed a link and a code below. Pass both on: the person opens the link on any device, enters the code and clicks Allow."
       : "WAGGLE_WAITING login: a Cloudflare sign-in page opened in the browser. Click Allow there.");
     // Inherited output, so wrangler's own sign-in link (and the device code) shows.
-    const r = blocking(() => spawnSync(process.execPath, [WRANGLER, "login", ...(REMOTE ? ["--device"] : [])], { cwd: ROOT, env: wranglerEnv(), stdio: "inherit" }));
+    await settle();
+    const r = spawnSync(process.execPath, [WRANGLER, "login", ...(REMOTE ? ["--device"] : [])], { cwd: ROOT, env: wranglerEnv(), stdio: "inherit" });
     if (r.error) die(`Couldn’t start wrangler: ${r.error.message}`);
     if (r.status !== 0) die("Couldn’t sign in to Cloudflare.");
-    who = wrangler(["whoami", "--json"], { quiet: true });
+    who = await wrangler(["whoami", "--json"], { quiet: true });
   }
   let j;
   try { j = JSON.parse(who.out.slice(who.out.indexOf("{"))); } catch { die("Couldn’t read your Cloudflare account. Run `npx wrangler whoami` to check."); }
@@ -318,8 +324,8 @@ async function account() {
 // ── 3. settings: KV first, then waggle.config.json, then ask (with your zones as the list) ───
 // → the stored settings, or null only when KV confirms there is no such key. Any other failure stops
 // setup, so a hiccup can never write the old file over settings changed in the console.
-function kvGet(key) {
-  const r = wrangler(["kv", "key", "get", key, "--namespace-id", state.settingsKv, "--remote", "--text"], { quiet: true });
+async function kvGet(key) {
+  const r = await wrangler(["kv", "key", "get", key, "--namespace-id", state.settingsKv, "--remote", "--text"], { quiet: true });
   // The namespace was just confirmed by kv(), so a 404 on this key's own address means “no key”.
   if (!r.ok && new RegExp(`/values/${key} - 404`).test(r.all)) return null;
   if (!r.ok) die("Couldn’t read your settings from KV (Cloudflare didn’t answer). Nothing was changed; run it again in a minute.");
@@ -329,18 +335,18 @@ function kvGet(key) {
   return v;
 }
 // From a private temp file, not the command line: with funnels the JSON can pass Windows' 32,767-character limit.
-function kvPutConfig(c) {
+async function kvPutConfig(c) {
   const dir = mkdtempSync(join(tmpdir(), "waggle-")), file = join(dir, "config.json");
-  // Also on exit: wrangler() itself can die() (it couldn't be started), and process.exit skips finally.
+  // Also on exit: wrangler() can die() (it couldn't be started) or stop on Ctrl+C, and process.exit skips finally.
   const clean = () => rmSync(dir, { recursive: true, force: true });
   process.on("exit", clean);
   let w;
   try {
     writeFileSync(file, JSON.stringify(c), PRIVATE);
     const put = (key) => wrangler(["kv", "key", "put", key, "--path", file, "--namespace-id", state.settingsKv, "--remote"], { quiet: true });
-    w = put("config");
+    w = await put("config");
     // The copy a cold collector falls back to in a KV outage (shared/settings.js, BACKUP_KEY); best effort.
-    if (w.ok) put("config:last");
+    if (w.ok) await put("config:last");
   } finally { clean(); process.off("exit", clean); }
   if (!w.ok) die("Couldn’t save your settings to KV. Run setup again.\n" + w.err);
 }
@@ -380,7 +386,7 @@ function checkSeed(c) {
 
 async function settings() {
   step("Choose your sites");
-  const stored = kvGet("config");
+  const stored = await kvGet("config");
   if (stored) {
     done(`Waggle counts: ${stored.sites.join(", ") || "no sites yet"}`);
     note("Change sites, timezone and name in the console: Settings.");
@@ -389,7 +395,7 @@ async function settings() {
   if (existsSync(CONFIG)) {
     const c = checkSeed(readJSON(CONFIG, null));
     done(`using waggle.config.json: ${(c.sites || []).join(", ") || "no sites yet"}`);
-    kvPutConfig(c);
+    await kvPutConfig(c);
     return c;
   }
   const found = await zones();
@@ -434,7 +440,7 @@ async function settings() {
   const name = AGENT ? (flag("name") || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 60) : await ask("Your name, for the greeting (optional)");
   const c = { name, timezone: tz, sites };
   writeFileSync(CONFIG, JSON.stringify(c, null, 2) + "\n", PRIVATE);
-  kvPutConfig(c);
+  await kvPutConfig(c);
   done("saved. Change these any time in the console: Settings.");
   return c;
 }
@@ -444,7 +450,7 @@ async function settings() {
 // removes only those. guard() runs before storage is made and again before every deploy, so a Worker
 // that appears between runs (a resumed install) is caught too.
 async function scan() {
-  const list = wrangler(["kv", "namespace", "list"], { quiet: true });
+  const list = await wrangler(["kv", "namespace", "list"], { quiet: true });
   let kvs = null;
   try { kvs = JSON.parse(list.out.slice(list.out.indexOf("["))); } catch {}
   if (!list.ok || !Array.isArray(kvs)) die("Couldn’t list the KV stores on this account. Nothing was changed; run it again in a minute.");
@@ -491,9 +497,9 @@ async function ownWorker(name) {
 }
 
 // ── 4. deploy ────────────────────────────────────────────────────────────────
-function namespace(title, key) {
+async function namespace(title, key) {
   if (state[key]) return;
-  const list = wrangler(["kv", "namespace", "list"], { quiet: true });
+  const list = await wrangler(["kv", "namespace", "list"], { quiet: true });
   let found = null;
   try { found = JSON.parse(list.out.slice(list.out.indexOf("["))).find((n) => n.title === title); } catch {}
   if (found) {
@@ -501,32 +507,32 @@ function namespace(title, key) {
     if (!(state.approved || []).includes(resKey({ kind: "kv", name: title, id: found.id }))) die(`A KV store named ${title} already exists and wasn’t adopted. ${DEPLOY_ONLY || UPDATE ? "Run npm run setup" : "Run it again"} to decide about it.`); // only setup asks; deploy and update would stop here every time
     state[key] = found.id; own("kv:" + title, { id: found.id, how: "adopted" }); done(`reusing ${title}`); return;
   }
-  const r = wrangler(["kv", "namespace", "create", title, "--update-config=false"], { quiet: true });
+  const r = await wrangler(["kv", "namespace", "create", title, "--update-config=false"], { quiet: true });
   const m = r.out.match(/"?id"?\s*[:=]\s*"([0-9a-f]{32})"/);
   if (!m) die(`Couldn’t create the KV namespace ${title}.\n` + r.err);
   state[key] = m[1];
   own("kv:" + title, { id: m[1], how: "created" });
   done(`created ${title}`);
 }
-function kv() {
+async function kv() {
   step("Prepare storage");
-  namespace(KVS.saltKv, "saltKv");
-  namespace(KVS.settingsKv, "settingsKv");
+  await namespace(KVS.saltKv, "saltKv");
+  await namespace(KVS.settingsKv, "settingsKv");
 }
 
 // Seed today's and tomorrow's salts once, on the first run only (before the collector exists). The
 // collector never makes one in a beacon (one writer per day: the hourly cron, and this first seed), so a fresh install counts people from its first visit. Only a key
 // KV confirms is missing is written: a failed read never replaces a salt that may exist.
-function seedSalts(tz) {
+async function seedSalts(tz) {
   for (const t of [Date.now(), Date.now() + 86400000]) {
     const day = dayOf(t, tz);
     const key = "salt:" + day;
-    const has = wrangler(["kv", "key", "get", key, "--namespace-id", state.saltKv, "--remote", "--text"], { quiet: true });
+    const has = await wrangler(["kv", "key", "get", key, "--namespace-id", state.saltKv, "--remote", "--text"], { quiet: true });
     const r = saltRead(has, key);
     if (r === "keep") continue;
     if (r === "fail") { flagWarn("Couldn’t check today’s people counter (KV didn’t answer); the collector’s hourly job makes it. People may show as incomplete for up to an hour."); continue; }
     const salt = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
-    const w = wrangler(["kv", "key", "put", key, salt, "--namespace-id", state.saltKv, "--ttl", String(49 * 3600), "--remote"], { quiet: true });
+    const w = await wrangler(["kv", "key", "put", key, salt, "--namespace-id", state.saltKv, "--ttl", String(49 * 3600), "--remote"], { quiet: true });
     if (!w.ok) die("Couldn’t prepare today’s people counter (KV write failed). Run setup again.");
   }
 }
@@ -554,9 +560,9 @@ async function subdomain() {
 // `stopped` runs whenever the deploy didn't finish, before setup waits or stops.
 async function deployWorker(dir, label, stopped = async () => {}) {
   for (;;) {
-    const r = wrangler(["deploy"], { cwd: join(ROOT, dir), quiet: true });
+    const r = await wrangler(["deploy"], { cwd: join(ROOT, dir), quiet: true });
     if (r.ok) return r;
-    await stopped();
+    await held(stopped); // a Ctrl+C meanwhile stops once what the deploy left behind is recorded
     if (/10089|enable Analytics Engine/i.test(r.all)) {
       if (AGENT) need("analytics-engine", "in the browser (one click, free)", [
         ["Open Analytics Engine and click Enable:", `https://dash.cloudflare.com/${state.accountId}/workers/analytics-engine`],
@@ -646,7 +652,7 @@ async function deploy(stored) {
   } else if (!route.workersDev || route.hosts.length) note(`keeping the collector’s address: ${route.hosts.join(", ") || "workers.dev"}${route.workersDev ? "" : " (workers.dev off)"}`);
   writeFileSync(join(ROOT, "collector/wrangler.jsonc"), renderCollector(readFileSync(join(ROOT, "collector/wrangler.template.jsonc"), "utf8"), { __SALT_KV_ID__: state.saltKv, __SETTINGS_KV_ID__: state.settingsKv, __ACCOUNT_ID__: state.accountId }, route));
   let r = await deployWorker("collector", "Collector", () => collectorStopped(fresh));
-  await ownWorker("waggle-collector"); // before anything else can fail
+  await held(() => ownWorker("waggle-collector")); // before anything else can fail, Ctrl+C included
   delete state.collectorHalfMade;
   state.collectorRoute = { workersDev: route.workersDev, hosts: route.hosts };
   state.collectorDev = urlFrom(r.out) || state.collectorDev || (state.collector && /\.workers\.dev$/.test(state.collector) ? state.collector : "");
@@ -661,23 +667,23 @@ async function deploy(stored) {
     __COLLECTOR_URL__: state.collector, __SETTINGS_KV_ID__: state.settingsKv, __SALT_KV_ID__: state.saltKv, __ACCOUNT_ID__: state.accountId,
   });
   r = await deployWorker("console", "Console");
-  await ownWorker("waggle");
+  await held(() => ownWorker("waggle"));
   state.console = urlFrom(r.out) || state.console;
   save();
-  meSecret();
+  await meSecret();
   done(`console: ${state.console}${DEPLOY_ONLY ? "" : " (locked until the next step)"}`);
 }
 
 // The key that hashes your own network's IP (Settings → Your own visits). Made here, set on both
 // Workers, never printed or written to a file; a rerun keeps the one already set.
-function meSecret() {
+async function meSecret() {
   // Skip only when both Workers really have it (a reinstall or a deleted Worker loses its secrets).
-  const has = (dir) => /"name":\s*"ME_KEY"/.test(wrangler(["secret", "list"], { cwd: join(ROOT, dir), quiet: true }).out);
-  if (state.meKey && has("collector") && has("console")) return;
+  const has = async (dir) => /"name":\s*"ME_KEY"/.test((await wrangler(["secret", "list"], { cwd: join(ROOT, dir), quiet: true })).out);
+  if (state.meKey && await has("collector") && await has("console")) return;
   note("a key for leaving out your own visits…");
   const key = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
   for (const dir of ["collector", "console"]) {
-    const s = wrangler(["secret", "put", "ME_KEY"], { cwd: join(ROOT, dir), input: key, quiet: true });
+    const s = await wrangler(["secret", "put", "ME_KEY"], { cwd: join(ROOT, dir), input: key, quiet: true });
     if (!s.ok) die(`Couldn’t set the key for your own visits on the ${dir}. Run it again.`);
   }
   state.meKey = true;
@@ -750,7 +756,7 @@ async function lock() {
   }
   // The Worker checks Access's token itself too; it stays locked until these two values exist.
   // Set every time (cheap): a secret deleted from the Worker would otherwise lock you out after sign-in.
-  accessSecrets(got);
+  await accessSecrets(got);
   done(`locked: only people your Access policy allows can open it (${got.team})`);
   await checkCollector();
 }
@@ -788,9 +794,9 @@ async function checkCollector() {
 }
 // Redeploys check the same two things setup did, so an update never leaves a false “installed”.
 // The console's own check of Access's token needs the app's audience and team.
-function accessSecrets(got) {
+async function accessSecrets(got) {
   for (const [k, v] of [["ACCESS_AUD", got.aud], ["ACCESS_TEAM", got.team]]) {
-    const s = wrangler(["secret", "put", k], { cwd: join(ROOT, "console"), input: v, quiet: true });
+    const s = await wrangler(["secret", "put", k], { cwd: join(ROOT, "console"), input: v, quiet: true });
     if (!s.ok) die(`Couldn’t set ${k} on the console.\n` + s.err);
   }
   Object.assign(state, { team: got.team, aud: got.aud });
@@ -801,7 +807,7 @@ async function checkLive() {
   const got = await accessNow(3);
   if (!got) die("The console isn’t fully behind Access (its page and its /api/ paths both need it). Open the console’s Access tab in the dashboard, check the policy covers All traffic, then run it again (npm run setup if it was never locked).");
   const ch = accessChange({ aud: state.aud, team: state.team }, got);
-  accessSecrets(got);
+  await accessSecrets(got);
   if (ch !== "same") done(ch === "changed" ? `Access app changed; updated the console’s sign-in check (${got.team})` : `console’s sign-in check set (${got.team})`);
   done("console still locked, /api/ included");
 }
@@ -925,9 +931,9 @@ const donePayload = (sites) => ({ console: state.console, collector: state.colle
   if (UNINSTALL) return uninstall();
   if (DEPLOY_ONLY) {
     if (!state.saltKv) die("Run npm run setup first.");
-    kv(); // installs from before Settings get their settings store here
-    let stored = kvGet("config");
-    if (!stored && existsSync(CONFIG)) { stored = checkSeed(readJSON(CONFIG, null)); kvPutConfig(stored); done("moved waggle.config.json into Settings"); }
+    await kv(); // installs from before Settings get their settings store here
+    let stored = await kvGet("config");
+    if (!stored && existsSync(CONFIG)) { stored = checkSeed(readJSON(CONFIG, null)); await kvPutConfig(stored); done("moved waggle.config.json into Settings"); }
     await deploy(stored);
     await checkLive();
     delete state.warnings; save(); // they reach the person below
@@ -937,11 +943,11 @@ const donePayload = (sites) => ({ console: state.console, collector: state.colle
     return;
   }
   await guard();
-  kv();
+  await kv();
   const c = await settings();
   // Salts have two writers only: this first seed, before any collector exists, and the collector's
   // hourly cron after. A resumed setup with a collector already deployed leaves them to the cron.
-  if (!state.collector && !(state.owned && state.owned["worker:waggle-collector"])) seedSalts(c.timezone || "UTC");
+  if (!state.collector && !(state.owned && state.owned["worker:waggle-collector"])) await seedSalts(c.timezone || "UTC");
   else note("people counter: kept by the collector’s hourly job");
   await deploy(c);
   await lock();

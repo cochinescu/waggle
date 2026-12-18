@@ -483,9 +483,65 @@ test("Ctrl+C while setup waits on wrangler stops it before the next wrangler cal
   assert.equal(count(), 2, "never reached storage");
   p.kill("SIGINT"); // to setup itself, as an agent harness or kill -INT sends it
   const { code, signal } = await exited;
-  assert.ok(signal === "SIGINT" || code === 130, `exit ${code} ${signal}`);
+  assert.deepEqual({ code, signal }, { code: 130, signal: null });
   await new Promise((ok) => setTimeout(ok, 2000)); // the lookup finishes on its own
   assert.deepEqual(f.argv().filter((a) => a[0] === "kv" && a[2] === "create"), []);
+});
+
+// One wrangler call (the first whose arguments pass `when`, a JS expression over `a`) takes a while, as a real
+// one can; it writes its arguments to `mark` as it starts. Ctrl+C goes to setup itself while it waits there.
+async function ctrlCDuring(t, f, when, args) {
+  const bin = join(f.root, "node_modules/wrangler/bin"), mark = join(f.root, "slow-call");
+  cpSync(join(bin, "wrangler.js"), join(bin, "real.cjs"));
+  writeFileSync(join(bin, "wrangler.js"), `
+    const fs = require("node:fs"), a = process.argv.slice(2), mark = ${JSON.stringify(mark)};
+    if ((${when}) && !fs.existsSync(mark)) { fs.writeFileSync(mark, JSON.stringify(a)); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500); }
+    require("./real.cjs");
+  `);
+  const p = spawn(process.execPath, ["--import", "./fetch.mjs", "scripts/setup.mjs", ...args], { cwd: f.root, env: f.env, stdio: "ignore" });
+  t.after(() => p.kill("SIGKILL"));
+  const exited = new Promise((ok) => p.once("exit", (code, signal) => ok({ code, signal })));
+  for (let i = 0; i < 150 && !existsSync(mark); i++) await new Promise((ok) => setTimeout(ok, 100));
+  assert.ok(existsSync(mark), "never reached the slow call");
+  p.kill("SIGINT");
+  const end = await exited;
+  await new Promise((ok) => setTimeout(ok, 2000)); // the slow call finishes on its own
+  return { ...end, call: JSON.parse(readFileSync(mark, "utf8")) };
+}
+
+test("Ctrl+C while settings upload to KV still removes the private temp copy", { skip: process.platform === "win32" && "no SIGINT to a child on Windows" }, async (t) => {
+  const f = fixture(t);
+  f.scene({});
+  const { code, signal, call } = await ctrlCDuring(t, f, `a[0] === "kv" && a[2] === "put" && a[3] === "config"`, ["--agent", "--no-page", "--sites=none", "--timezone=UTC"]);
+  assert.deepEqual({ code, signal }, { code: 130, signal: null });
+  const file = call[call.indexOf("--path") + 1];
+  assert.match(file, /config\.json$/);
+  assert.equal(existsSync(file), false, "the temp settings file stayed on disk");
+  assert.equal(existsSync(join(file, "..")), false, "the temp folder stayed on disk");
+  assert.deepEqual(f.argv().filter((a) => a[0] === "kv" && a[2] === "put" && a[3] === "config:last"), []); // nothing more after Ctrl+C
+});
+
+test("Ctrl+C while a KV store is created still records it as this folder’s own", { skip: process.platform === "win32" && "no SIGINT to a child on Windows" }, async (t) => {
+  const f = fixture(t);
+  f.scene({});
+  const { code, signal } = await ctrlCDuring(t, f, `a[0] === "kv" && a[2] === "create" && a[3] === "waggle-salt"`, ["--agent", "--no-page", "--sites=none", "--timezone=UTC"]);
+  assert.deepEqual({ code, signal }, { code: 130, signal: null });
+  const s = f.readState();
+  assert.equal(s.saltKv, "a".repeat(32));
+  assert.deepEqual(s.owned["kv:waggle-salt"], { id: "a".repeat(32), how: "created" });
+  assert.deepEqual(f.argv().filter((a) => a[0] === "kv" && a[2] === "create").map((a) => a[3]), ["waggle-salt"]); // not the settings store
+});
+
+test("Ctrl+C while setup looks up the login tells the setup page and frees the folder", { skip: process.platform === "win32" && "no SIGINT to a child on Windows" }, async (t) => {
+  const f = fixture(t);
+  f.scene({});
+  const { code, signal } = await ctrlCDuring(t, f, `a[0] === "whoami"`, ["--agent", "--sites=none", "--timezone=UTC"]);
+  assert.deepEqual({ code, signal }, { code: 130, signal: null });
+  const last = f.events().pop();
+  assert.equal(last.t, "fail");
+  assert.match(last.text, /stopped \(Ctrl\+C\).*npm run setup/);
+  assert.equal(existsSync(join(f.root, ".waggle-lock")), false);
+  assert.deepEqual(f.argv().filter((a) => a[0] !== "whoami"), []);
 });
 
 // A real terminal: the question reads it raw, so Ctrl+C arrives as a key for readline, not as a signal.
