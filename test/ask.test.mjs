@@ -61,6 +61,11 @@ test("lookup inputs are reduced to safe characters before they reach the model o
   assert.deepEqual(askPaths("visits to /pricing and /blog/how-we-work?x=1 and /p"), ["/pricing", "/blog/how-we-work"]);
   assert.deepEqual(askRefs("where did the reddit visits come from", ["reddit.com", "news.ycombinator.com", "bad host'.com", "Reddit.COM"]), ["reddit.com"]);
   assert.deepEqual(askRefs("com www app", ["reddit.com"]), []); // only generic words: no source lookup
+  // a handle or package scope keeps its @, so /@alice is not read as /alice
+  assert.equal(safe("/@alice", 80), "/@alice");
+  assert.equal(safe("/package/@babel/core", 80), "/package/@babel/core");
+  assert.deepEqual(askPaths("how is /@alice doing"), ["/@alice"]);
+  assert.deepEqual(askPaths("/package/@babel/core views?"), ["/package/@babel/core"]);
 });
 
 test("lookup: the named site, source and page are bound parameters; own visits and tests stay out", async () => {
@@ -247,6 +252,7 @@ test("Ask names each value of a multi-value Visits filter on its own", async () 
   assert.equal(askVals("fr", ["a.com", "(direct)", "utm:news"]), "a.com or Direct or utm:news");
   assert.equal(askVals("fc", ["US", "DE"]), "United States or Germany");
   assert.equal(askVals("fp", ["/a,b"]), "/ab"); // a comma inside one value is still reduced to safe characters
+  assert.equal(askVals("fp", ["/@alice", "/package/@babel/core"]), "/@alice or /package/@babel/core"); // a handle keeps its @
   assert.equal(askVals("fp", ["/1", "/2", "/3", "/4", "/5", "/6", "/7"]), "/1 or /2 or /3 or /4 or /5 or 2 more");
   // instruction words split across values are caught on the whole list, as on main
   assert.equal(askVals("fp", ["/reply+", "/say+:hello"]), "(label)"); // was “/reply or /say:hello”
@@ -256,6 +262,16 @@ test("Ask names each value of a multi-value Visits filter on its own", async () 
   assert.equal(askVals("fp", ["/how+to", "/pricing"]), "/howto or /pricing"); // a + alone isn't an instruction
   assert.equal(askVals("fp", ["/reply+:YES+", "/"]), "(label)"); // main's own check still runs: was “/reply:YES or /”
   assert.equal(askVals("fp", ["/please+", "/re/ply+:hello"]), "(label)");
+});
+
+test("a word inside a page path names no site and no source", () => {
+  // asked on social.example: /@alice is a page there, not alice.com; /@github is a page, not a github.com source
+  assert.deepEqual(askScope("Views of /@alice today?", ["social.example", "alice.com"], []), { sites: [], paths: ["/@alice"], refs: [] }); // was sites: alice.com
+  assert.deepEqual(askScope("Views of /@github today?", ["social.example"], ["github.com"]), { sites: [], paths: ["/@github"], refs: [] }); // was refs: github.com
+  assert.deepEqual(askScope("how is /docs/reddit doing", SITES, ["reddit.com"]).refs, []);
+  // named outside a path, they still count
+  assert.deepEqual(askScope("visits from github to /@alice", ["social.example"], ["github.com"]), { sites: [], paths: ["/@alice"], refs: ["github.com"] });
+  assert.deepEqual(askScope("how is alice.com/@bob doing", ["social.example", "alice.com"], []).sites, ["alice.com"]);
 });
 
 test("a pasted address names its site and its page", async () => {
@@ -282,4 +298,77 @@ test("lookup sampling: a sampled today does not label yesterday's rows a sample"
   assert.match(out, /rows from 2026-12-01 only/); assert.match(out, /weighted estimates/); assert.doesNotMatch(out, /rows below are a sample/);
   assert.match(await askLookup(env, "How did blog /pricing do today?", cfg(), now), /rows below are a sample/);
   assert.match(await askLookup(env, "blog /pricing today vs yesterday?", cfg(), now), /rows below are a sample/);
+});
+
+// The real askPanel over a stub DOM: opens the demo question and returns the context sent to /api/ask.
+// deps override the panel's own (leave fSel out to run as a tab loaded before it was passed in).
+async function askContext(page, deps = {}) {
+  const { readFileSync } = await import("node:fs");
+  const { runInNewContext } = await import("node:vm");
+  const src = readFileSync(new URL("../console/client/ask.js.txt", import.meta.url), "utf8").replace(/^export /m, "");
+  const el = () => { const kept = new Map(); return new Proxy(() => el(), { get: (_, k) => (kept.has(k) ? kept.get(k) : k === Symbol.toPrimitive ? () => "" : k === Symbol.iterator ? function* () {} : k === "then" ? undefined : k === "length" ? 0 : el()), set: (_, k, v) => (kept.set(k, v), true) }); };
+  const askPanel = runInNewContext(src + "\naskPanel", {
+    document: el(), matchMedia: () => ({ matches: true, addEventListener() {} }), addEventListener() {}, sessionStorage: { getItem: () => null, setItem() {} },
+    innerWidth: 1024, innerHeight: 800, DOMMatrix: class { m41 = 0; }, getComputedStyle: () => ({}), setTimeout, clearTimeout, AbortController, structuredClone,
+  });
+  let sent; const got = new Promise((ok) => (sent = ok));
+  const none = () => "";
+  const panel = askPanel(page, {
+    $: el, activeF: () => [], ago: none, allSites: () => [], bars: none, clock: () => "12:00", closeFM() {}, closeMenu() {}, color: none, ctry: (c) => c, dk: () => "here", esc: String, flag: none,
+    fmt: String, hh: (h) => String(h).padStart(2, "0") + ":00", isDemo: () => true, lparts: () => [12, 0], mark: none, nextRoom: () => Date.now(), nice: String, pEst: () => false, render() {}, reserve: async () => true,
+    siteLink: none, sizes() {}, source: String, todayOf: () => "2026-12-01",
+    api: async (url, o) => { sent(o.body.ctx); return { json: () => ({ error: "x" }) }; },
+    ...deps,
+  });
+  panel.afterPaint(true); panel.openDemo();
+  return Promise.race([got, new Promise((_, no) => setTimeout(() => no(new Error("no question was sent")), 1000))]);
+}
+const askPage = (last, query = {}) => ({ query: { v: "visits", ...query }, last: { range: { label: "Last 7 days", first: "2026-11-25", last: "2026-12-01", kind: "range" }, timezone: "UTC", all: ["a.com"], ...last }, lastHere: "here", busy: false });
+
+test("Ask still opens in a tab loaded before fSel was passed in, and names each filter value", async () => {
+  const visits = { by: [["a.com", "US", 3, 4]], sampled: false };
+  const ctx = await askContext(askPage({ visits }, { fp: "/pricing,/docs" }), { activeF: () => [["fp", "Page"]] });
+  assert.match(ctx, /filtered\): page is \/pricing or \/docs\./); // was “/pricing/docs”, one page that doesn't exist
+  const ctx2 = await askContext(askPage({ visits }, { fp: "/search/a%2Cb,/x" }), { activeF: () => [["fp", "Page"]] });
+  assert.match(ctx2, /page is \/search\/ab or \/x\./); // %2C is a comma inside one value, as the app reads it
+  const ctx3 = await askContext(askPage({ visits }, { fp: "/a%252C,/x" }), { activeF: () => [["fp", "Page"]] });
+  assert.match(ctx3, /page is \/a2C or \/x\./); // %25 is a literal %, decoded once: “/a%2C” is one page, not a comma
+});
+
+test("a day with no visits sends no busiest hour; a day with visits names its peak", async () => {
+  const day = (peak) => askPage({ range: { label: "Today", first: "2026-12-01", last: "2026-12-01", kind: "day", includesNow: true, to: "2026-12-01" }, hours: { now: 20, hours: Array.from({ length: 24 }, (_, i) => ({ visits: i === peak ? 5 : 0 })) } }, { v: "" });
+  const none = await askContext(day(-1));
+  assert.match(none, /^HOURS today, all sites \(hour “16:00” = 16:00–16:59\): none\.$/m);
+  assert.doesNotMatch(none, /Busiest hour/); // was “Busiest hour 00:00 with 0”
+  assert.match(await askContext(day(16)), /: 16:00 5\. Busiest hour 16:00 with 5\.$/m);
+});
+
+test("a source in quotes or brackets after “from” is still the source", () => {
+  const AB = ["alpha.com", "bravo.com"], seen = ["alpha.com", "reddit.com"];
+  // was refs []: both sites' whole traffic
+  assert.deepEqual(askScope("How many visits did bravo.com get from \"alpha.com\"?", AB, seen), { sites: ["alpha.com", "bravo.com"], paths: [], refs: ["alpha.com"] });
+  assert.deepEqual(askScope("bravo.com visits from “alpha.com”", AB, seen).refs, ["alpha.com"]);
+  assert.deepEqual(askScope("bravo.com visits via (alpha.com)", AB, seen).refs, ["alpha.com"]);
+  assert.deepEqual(askScope("bravo.com visits from `alpha`", AB, seen).refs, ["alpha.com"]);
+});
+
+test("“from my blog” names the source as “from the blog” does", () => {
+  const BB = ["blog.alpha.com", "bravo.com"], seen = ["blog.alpha.com", "reddit.com"];
+  // was refs []: only “the” could stand between “from” and the site
+  assert.deepEqual(askScope("How many visits did bravo.com get from my blog?", BB, seen), { sites: ["bravo.com", "blog.alpha.com"], paths: [], refs: ["blog.alpha.com"] });
+  assert.deepEqual(askScope("bravo.com visits via our blog", BB, seen).refs, ["blog.alpha.com"]);
+  assert.deepEqual(askScope("bravo.com visits from your “blog”", BB, seen).refs, ["blog.alpha.com"]);
+  assert.deepEqual(askScope("bravo.com visits from reddit and my blog", BB, seen).refs.sort(), ["blog.alpha.com", "reddit.com"]);
+});
+
+test("Ask's suggestions and cards keep a date's capitals in the range label", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { runInNewContext } = await import("node:vm");
+  const src = readFileSync(new URL("../console/client/ask.js.txt", import.meta.url), "utf8");
+  const lines = src.match(/^ *const rl = .*$/gm);
+  assert.equal(lines && lines.length, 2, "ask.js.txt has the suggestions' and the card's range label");
+  const sug = (label) => runInNewContext(lines[0] + "\nrl", { r: { kind: "range", label }, day: false, nice: (d) => d });
+  const card = (label) => runInNewContext(lines[1] + "\nrl", { r: { label } });
+  assert.deepEqual(["October 2026", "10 Dec", "Last 7 days", "This month"].map(sug), ["in October 2026", "in 10 Dec", "in the last 7 days", "this month"]); // was “in october 2026”
+  assert.deepEqual(["October 2026", "3–9 Dec", "Last 7 days"].map(card), ["October 2026", "3–9 Dec", "last 7 days"]); // was “october 2026”
 });

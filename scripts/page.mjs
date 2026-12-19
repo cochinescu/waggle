@@ -132,7 +132,7 @@ async function serve({ demo } = {}) {
       req.on("end", () => {
         let a; try { a = JSON.parse(body); } catch { res.writeHead(400, sec).end(); return; }
         const bad = (why) => res.writeHead(400, { ...sec, "content-type": "application/json" }).end(JSON.stringify(why));
-        if (typeof a.id !== "string" || a.id.length > 40) { bad({ error: "body" }); return; }
+        if (!a || typeof a.id !== "string" || a.id.length > 40) { bad({ error: "body" }); return; } // JSON null is a body too
         // A list of sites comes as an array of hosts (100 at most, like Waggle), anything else as one line.
         if (Array.isArray(a.value)) {
           if (a.value.length > MAX_SITES) { bad({ error: "too-many", max: MAX_SITES }); return; }
@@ -373,7 +373,7 @@ function itemHTML(it, isLast) {
       const btn = okUrl(u) ? '<div><a class="btn" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(label(u)) + OUT + '</a></div>' : u ? '<div class="code"><code>' + esc(u) + '</code><button class="btn" data-copy="' + esc(u) + '">' + COPY + 'Copy</button></div>' : "";
       return '<li><div><div class="t">' + esc(tidy(t)) + '</div>' + btn + '</div></li>';
     }).join("");
-    const a = lastYou && S.ask && S.ask.kind === "enter" && !answered.has(S.ask.id) ? S.ask : null;
+    const a = lastYou && !S.fail && S.ask && S.ask.kind === "enter" && !answered.has(S.ask.id) ? S.ask : null; // a stopped run reads no answer
     const foot = a ? '<div class="foot"><button class="btn pri" data-ans="' + esc(a.id) + '" data-val="">' + CHECK + esc(a.label || "Done") + '</button><span class="note">' + (/Apply/.test(a.label || "") ? "Setup checks it can see Access, then carries on." : "Setup carries on from here.") + '</span></div>' : "";
     return '<div class="turn"><h3>Your turn' + (it.title ? ", " + esc(it.title) : "") + '</h3><ol>' + li + '</ol>' + foot + '</div>';
   }
@@ -398,6 +398,7 @@ function askHTML(a) {
   }
   if (a.kind === "tz") {
     let zones = []; try { zones = Intl.supportedValuesOf("timeZone"); } catch {}
+    if (!zones.includes("UTC")) zones.unshift("UTC"); // the browser's list has no UTC
     if (!zones.includes(a.def)) zones.unshift(a.def || "UTC");
     return '<div class="q" data-q="' + esc(a.id) + '"><h3>Your timezone</h3><p class="hint" style="margin:0 0 8px">Days start at midnight here.</p><div class="qrow" style="margin-top:0"><select class="field" data-val>' + zones.map((z) => '<option' + (z === a.def ? " selected" : "") + '>' + esc(z) + '</option>').join("") + '</select><button class="btn pri" data-go="val">Continue</button></div></div>';
   }
@@ -414,7 +415,7 @@ function render() {
     // A finished step keeps only what it did; a live one shows its newest “…” note while it works.
     const live = s.state === "now" || s.state === "bad";
     const items = s.items.filter((it, j) => it.k === "done" || it.k === "warn" ||
-      (live && (it.k === "you" || it.k === "need" || (it.k === "ask" && !answered.has(it.ask.id)) || (it.k === "note" && j === s.items.length - 1 && /…$/.test(it.text)))));
+      (live && (it.k === "you" || it.k === "need" || (it.k === "ask" && !answered.has(it.ask.id) && !S.fail) || (it.k === "note" && j === s.items.length - 1 && /…$/.test(it.text)))));
     step0LastYou = items.filter((it) => it.k === "you").pop() || null;
     const body = items.map((it, j) => itemHTML(it, j === items.length - 1)).join("") + (s.state === "bad" && S.fail ? '<div class="failcard">' + esc(tidy(S.fail)) + '</div>' : "");
     const ic = s.state === "ok" ? CHECK : s.state === "bad" ? CROSS : "<i></i>";

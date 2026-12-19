@@ -54,6 +54,7 @@ for (const s of sites) {
   const bare = html.replace(/<!--[\s\S]*?-->/g, "").replace(/<template\b[\s\S]*?<\/template>/gi, "")
     .replace(/<script\s+([^>]*)>/gi, (_, attrs) => activeScript(attrs, r.url || url));
   const hit = tags.find(([, re]) => re.test(bare));
+  if (!hit && !r.ok) { out[s] = "unreachable"; console.log(`✗ ${s}: ${r.url || url} answered ${r.status}, so its page couldn’t be read (a bot rule, a challenge or an error page?)`); continue; }
   if (!hit) { out[s] = "missing"; console.log(`✗ ${s}: no Waggle line on ${r.url} (deployed yet? cached?)`); continue; }
   const origin = new URL(hit[0]).origin;
   // The script from the address this site's tag names (a Custom Domain can differ from the main one).
