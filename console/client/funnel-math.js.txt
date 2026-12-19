@@ -16,18 +16,27 @@ const labels = {
 };
 const dayAge = (a, b) => (Date.parse(a) - Date.parse(b)) / DAY;
 
+// A handle or scope reads as @, as the collector stores it (shared/clean.js cleanPath): a step typed with %40,
+// and rows stored before that, name the same page.
+const asStored = (p) => !/%40/i.test(p) ? p : p.split("/").map((seg) => {
+  try { const d = decodeURIComponent(seg); return /^@[A-Za-z0-9*][A-Za-z0-9._*-]*$/.test(d) ? d : seg; } catch { return seg; }
+}).join("/");
+
 function matching(step) {
   if (step.kind === "event") return (r) => r.event === step.key;
-  if (!step.key.includes("*")) return (r) => !r.event && r.path === step.key;
+  const key = asStored(step.key);
+  if (!key.includes("*")) return (r) => !r.event && asStored(r.path) === key;
   // Split on the only special character. Avoid unbounded wildcard backtracking.
-  const [first, ...parts] = step.key.split("*");
+  const [first, ...parts] = key.split("*");
   const last = parts.pop();
   return (r) => {
-    if (r.event || !r.path.startsWith(first) || !r.path.endsWith(last)) return false;
+    if (r.event) return false;
+    const path = asStored(r.path);
+    if (!path.startsWith(first) || !path.endsWith(last)) return false;
     let at = first.length;
-    const end = r.path.length - last.length;
+    const end = path.length - last.length;
     for (const part of parts) {
-      at = r.path.indexOf(part, at);
+      at = path.indexOf(part, at);
       if (at < 0 || (at += part.length) > end) return false;
     }
     return at <= end;
@@ -188,7 +197,7 @@ export function funnelCatalog(data, step) {
     return data.rows.some((r) => inPeriod(r, days, end) && test(r)) ||
       step.kind === "event" && data.tail.some((r) => r.event === step.key && days.has(r.day));
   }
-  for (const r of data.rows) if (inPeriod(r, days, end)) add(r.event ? "event" : "page", r.event || r.path, r.n || 1, r.money);
+  for (const r of data.rows) if (inPeriod(r, days, end)) add(r.event ? "event" : "page", r.event || asStored(r.path), r.n || 1, r.money);
   for (const r of data.tail) if (days.has(r.day)) add("event", r.event, r.n, r.money);
   return [...items.values()].sort((a, b) => b.n - a.n || a.key.localeCompare(b.key));
 }
@@ -221,7 +230,8 @@ export function funnelSuggestions(data) {
     const linked = ![a, b].some((s) => data.tail.some((r) => r.event === s.key));
     shells.push(linked && n([b, a]) > n([a, b]) ? [b, a] : [a, b]);
   }
-  return shells.slice(0, 12).map((steps, i) => {
+  // Every pair is scored (27 at most): a cut here dropped the page → page and event → event pairs, built last, once a site sent three events.
+  return shells.map((steps, i) => {
     const f = shell(steps);
     const stats = funnelStats(data, f);
     return { ...f, counts: stats.counts, ok: honest(stats), score: i === 0 && signup && paid ? Infinity : stats.counts[1] };
