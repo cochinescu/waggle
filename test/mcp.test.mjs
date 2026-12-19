@@ -326,3 +326,12 @@ test("MCP Live takes each filter as one exact value: a comma or % is part of the
   await call(env, "live", { filters: { fp: "/docs/a,b%2Cc%25" }, range: "7d" }); // was refused (“b%2Cc%25” is no path)
   assert.equal(calls[0][1].fp0, "/docs/a,b%2Cc%25");
 });
+
+test("MCP Live refuses a comma list in any filter but the page path", async () => {
+  const { env, calls } = fixture();
+  for (const filters of [{ fr: "a.com,b.com" }, { fc: "US,DE" }, { fd: "mobile,desktop" }, { fs: CFG.sites[0] + "," + CFG.sites[0] }])
+    assert.equal((await call(env, "live", { filters, range: "7d" })).isError, true, JSON.stringify(filters));
+  assert.deepEqual(calls, []); // fr: "a.com,b.com" was read as one literal source
+  await call(env, "live", { filters: { fp: "/search/a,/b", fr: "a.com" }, range: "7d" });
+  assert.equal(calls.length, 1); assert.equal(calls[0][1].fp0, "/search/a,/b"); assert.equal(calls[0][1].fr0, "a.com");
+});

@@ -25,7 +25,8 @@
 // wrangler's disk log is off for every call (WRANGLER_WRITE_LOGS=false), so it never lands in a log
 // file either. One run per checkout at a time (.waggle-lock).
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,7 +45,7 @@ const { emit: pageEmit, lockDown, newRun, onAnswer, openInBrowser, pageStart } =
 const { KVS, PRIVATE, WORKERS, replaceFile, accessChange, officialRemote, accountConfig, adoptApproved, ambientToken, collectorCheck, collectorUrl, ensureSeed, foreign, onlyLockfile, pickAccount, releaseLock, renderCollector, resKey, resLabel, saltRead, sameWorker, scanOf, takeLock, tokenFrom, uninstallPlan, workerId } = await import("./lib.mjs");
 const { validTz } = await import("../shared/clean.js");
 const { saltKeys, SALT_TTL } = await import("../shared/salt.js");
-const { cleanSite, validSite } = await import("../shared/config.js");
+const { cleanSite, loadConfig, validSite } = await import("../shared/config.js");
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const STATE = join(ROOT, ".waggle-state.json");
@@ -57,7 +58,8 @@ const UNINSTALL = process.argv.includes("--uninstall");
 const AGENT = process.argv.includes("--agent") || process.env.WAGGLE_AGENT === "1";
 // The setup page (scripts/page.mjs): full setup only; --no-page or CI turns it off.
 const PAGE = !UNINSTALL && !UPDATE && !DEPLOY_ONLY && !process.argv.includes("--no-page") && !process.env.CI;
-const emit = (o) => { if (PAGE) pageEmit(o); };
+let LOCKED = false; // the setup page belongs to the run that holds the lock: a refused second run tells it nothing
+const emit = (o) => { if (PAGE && LOCKED) pageEmit(o); };
 // --key=value flags (agent mode answers). undefined when absent.
 const flag = (k) => { const a = process.argv.find((x) => x.startsWith(`--${k}=`)); return a === undefined ? undefined : a.slice(k.length + 3); };
 
@@ -74,13 +76,13 @@ const TTY = !!process.stdout.isTTY && !process.env.NO_COLOR;
 const paint = (code) => (t) => (TTY ? `\x1b[${code}m${t}\x1b[0m` : String(t));
 const B = paint(1), DIM = paint(2), YEL = paint(33), CYAN = paint(36), GREEN = paint(32), RED = paint(31), LINK = paint("4;36");
 const say = (s = "") => process.stdout.write(s + "\n");
-const WARNINGS = []; // agent mode: repeated in WAGGLE_DONE so they reach the person
+const WARNINGS = []; // agent mode: repeated in WAGGLE_DONE so they reach the person, also after a rerun (state.warnings)
 let STEP = 0, STEPS = 0; // STEPS > 0 numbers the sections (full setup only)
 const step = (s) => { STEP++; say(`\n${B(STEPS ? `Step ${STEP} of ${STEPS} · ${s}` : s)}`); emit({ t: "step", n: STEP, title: s }); };
 const done = (s) => { say(DIM(`  ✓ ${s}`)); emit({ t: "done", text: s }); };
 const note = (s) => { say(DIM(`  ${s}`)); emit({ t: "note", text: s }); };
 const warn = (s) => { say(YEL(`  ! ${s}`)); emit({ t: "warn", text: s }); };
-const flagWarn = (s) => { warn(s); WARNINGS.push(s); };
+const flagWarn = (s) => { warn(s); if (!WARNINGS.includes(s)) WARNINGS.push(s); if (state) { state.warnings = [...WARNINGS]; save(); } };
 const you = (title, lines) => {
   emit({ t: "you", title, lines });
   say(`\n  ${YEL(B("▶ Your turn"))}${title ? YEL(B(", " + title)) : ""}`);
@@ -118,7 +120,27 @@ function reader() {
   RL = createInterface({ input: process.stdin, output: process.stdout, terminal: !!process.stdin.isTTY }); // output: without it a TTY reads raw and never shows what you type
   RL.on("line", (l) => (WAITING.length ? WAITING.shift()(l) : LINES.push(l)));
   RL.on("close", () => { CLOSED = true; while (WAITING.length) WAITING.shift()(null); });
+  RL.on("SIGINT", interrupted); // a TTY reads raw here: without this, Ctrl+C only pauses the reader and setup carries on
 }
+// Ctrl+C, at a question or anywhere else: the setup page says so too, instead of waiting on an answer nobody reads.
+// Node runs it only when setup yields: a stop asked for while setup waits on wrangler lands at the next
+// call's start (wrangler() yields first), so the last call's own bookkeeping is done and no new call starts.
+let STOPPING = false, HOLD = 0;
+function interrupted() { STOPPING = true; if (!HOLD) stopNow(); }
+function stopNow() {
+  say("");
+  emit({ t: "fail", text: "Setup was stopped (Ctrl+C). Run npm run setup again to pick up." });
+  process.exit(130); // the exit handlers still run: the lock and any private temp file go
+}
+// Bookkeeping that awaits (recording a Worker just deployed): a Ctrl+C meanwhile stops once it is done.
+async function held(run) {
+  HOLD++;
+  try { return await run(); } finally { HOLD--; if (STOPPING && !HOLD) stopNow(); }
+}
+const settle = () => new Promise((ok) => setImmediate(ok)).then(() => { if (STOPPING && !HOLD) stopNow(); });
+// Not in an update: it waits on git, npm and its own child synchronously, so a listener would never run and
+// would only swallow the signal; there the default stop is the right one (the child takes its own).
+if (!UPDATE) process.on("SIGINT", interrupted);
 // Answers typed on the setup page arrive here by question id; whichever comes first wins.
 let QN = 0, PAGE_ON = false; const PAGEWAIT = new Map(); let STOPWATCH = null;
 const RUN = [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -186,7 +208,9 @@ function configFor(args, cwd) {
   writeFileSync(ACCOUNT_CONFIG, accountConfig(state.accountId), PRIVATE);
   return ["--config", ACCOUNT_CONFIG];
 }
-function wrangler(args, { cwd = ROOT, input, quiet = false } = {}) {
+// Async only to yield first (see interrupted()): every call is awaited, and its result is handled before the next.
+async function wrangler(args, opts) { await settle(); return wranglerNow(args, opts); }
+function wranglerNow(args, { cwd = ROOT, input, quiet = false } = {}) {
   if (!existsSync(WRANGLER)) die("Wrangler isn’t installed in this folder. Run npm ci in the Waggle folder, then run it again.");
   const r = spawnSync(process.execPath, [WRANGLER, ...args, ...configFor(args, cwd)], { cwd, input, env: wranglerEnv(), encoding: "utf8", stdio: [input ? "pipe" : "inherit", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
   if (r.error) die(`Couldn’t start wrangler: ${r.error.message}`);
@@ -224,7 +248,7 @@ function save() {
 let TOKEN = null;
 function token() {
   if (TOKEN) return TOKEN;
-  const r = wrangler(["auth", "token", "--json"], { quiet: true });
+  const r = wranglerNow(["auth", "token", "--json"], { quiet: true }); // sync: it reads only the local login, nothing on the account
   TOKEN = r.ok ? tokenFrom(r.out) : null;
   if (!TOKEN) die("Couldn’t use your Cloudflare sign-in. Run npx wrangler login, then run setup again.");
   return TOKEN;
@@ -252,16 +276,17 @@ const REMOTE = process.argv.includes("--device") || (!process.argv.includes("--n
   || (process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY)));
 async function account() {
   step("Sign in to Cloudflare");
-  let who = wrangler(["whoami", "--json"], { quiet: true });
+  let who = await wrangler(["whoami", "--json"], { quiet: true });
   if (!who.ok) {
     note(REMOTE ? "Signing in to Cloudflare with a code (this machine has no browser of its own)…" : "Opening Cloudflare in your browser to sign in…");
     if (AGENT) say(REMOTE ? "WAGGLE_WAITING login-code: wrangler printed a link and a code below. Pass both on: the person opens the link on any device, enters the code and clicks Allow."
       : "WAGGLE_WAITING login: a Cloudflare sign-in page opened in the browser. Click Allow there.");
     // Inherited output, so wrangler's own sign-in link (and the device code) shows.
+    await settle();
     const r = spawnSync(process.execPath, [WRANGLER, "login", ...(REMOTE ? ["--device"] : [])], { cwd: ROOT, env: wranglerEnv(), stdio: "inherit" });
     if (r.error) die(`Couldn’t start wrangler: ${r.error.message}`);
     if (r.status !== 0) die("Couldn’t sign in to Cloudflare.");
-    who = wrangler(["whoami", "--json"], { quiet: true });
+    who = await wrangler(["whoami", "--json"], { quiet: true });
   }
   let j;
   try { j = JSON.parse(who.out.slice(who.out.indexOf("{"))); } catch { die("Couldn’t read your Cloudflare account. Run `npx wrangler whoami` to check."); }
@@ -300,8 +325,8 @@ async function account() {
 // ── 3. settings: KV first, then waggle.config.json, then ask (with your zones as the list) ───
 // → the stored settings, or null only when KV confirms there is no such key. Any other failure stops
 // setup, so a hiccup can never write the old file over settings changed in the console.
-function kvGet(key) {
-  const r = wrangler(["kv", "key", "get", key, "--namespace-id", state.settingsKv, "--remote", "--text"], { quiet: true });
+async function kvGet(key) {
+  const r = await wrangler(["kv", "key", "get", key, "--namespace-id", state.settingsKv, "--remote", "--text"], { quiet: true });
   // The namespace was just confirmed by kv(), so a 404 on this key's own address means “no key”.
   if (!r.ok && new RegExp(`/values/${key} - 404`).test(r.all)) return null;
   if (!r.ok) die("Couldn’t read your settings from KV (Cloudflare didn’t answer). Nothing was changed; run it again in a minute.");
@@ -310,11 +335,21 @@ function kvGet(key) {
   if (!v || typeof v !== "object" || !Array.isArray(v.sites)) die("Your stored settings couldn’t be read. Nothing was changed; check the “config” key in the waggle-settings KV store.");
   return v;
 }
-function kvPutConfig(c) {
-  const w = wrangler(["kv", "key", "put", "config", JSON.stringify(c), "--namespace-id", state.settingsKv, "--remote"], { quiet: true });
+// From a private temp file, not the command line: with funnels the JSON can pass Windows' 32,767-character limit.
+async function kvPutConfig(c) {
+  const dir = mkdtempSync(join(tmpdir(), "waggle-")), file = join(dir, "config.json");
+  // Also on exit: wrangler() can die() (it couldn't be started) or stop on Ctrl+C, and process.exit skips finally.
+  const clean = () => rmSync(dir, { recursive: true, force: true });
+  process.on("exit", clean);
+  let w;
+  try {
+    writeFileSync(file, JSON.stringify(c), PRIVATE);
+    const put = (key) => wrangler(["kv", "key", "put", key, "--path", file, "--namespace-id", state.settingsKv, "--remote"], { quiet: true });
+    w = await put("config");
+    // The copy a cold collector falls back to in a KV outage (shared/settings.js, BACKUP_KEY); best effort.
+    if (w.ok) await put("config:last");
+  } finally { clean(); process.off("exit", clean); }
   if (!w.ok) die("Couldn’t save your settings to KV. Run setup again.\n" + w.err);
-  // The copy a cold collector falls back to in a KV outage (shared/settings.js, BACKUP_KEY); best effort.
-  wrangler(["kv", "key", "put", "config:last", JSON.stringify(c), "--namespace-id", state.settingsKv, "--remote"], { quiet: true });
 }
 // The domains on this account, as a starting list. Read with wrangler's own login (zone read).
 async function zones() {
@@ -337,12 +372,22 @@ function checkSeed(c) {
   if (bad.length) die(`waggle.config.json has addresses Waggle can’t count: ${bad.join(", ")}. Use hosts only, like blog.example.com.`);
   if (sites.length > 100) die(`waggle.config.json lists ${sites.length} sites; Waggle counts up to 100.`);
   if (c.timezone && !validTz(c.timezone)) die(`waggle.config.json: “${c.timezone}” isn’t a timezone name (like Europe/London).`);
-  return { name: typeof c.name === "string" ? c.name : "", timezone: c.timezone || "UTC", sites };
+  // Every deploy writes the whole of Settings into this file, so a reinstall gets all of it back (funnels,
+  // Ask, MCP, Search Console…), not only these three: checked as the Workers check it, known keys only.
+  const seed = loadConfig({ ...c, sites });
+  // The switches start off: the file is the last deploy's copy, and one turned off in Settings since then
+  // (Agent access with a service token still allowed in Access, say) must not come back on by itself.
+  const on = [["ask", "Ask AI"], ["mcp", "Agent access"], ["searchConsole", "Search Console"]].filter(([k]) => seed[k]);
+  for (const [k] of on) seed[k] = false;
+  if (on.length) flagWarn(`${on.map(([, l]) => l).join(", ").replace(/, ([^,]*)$/, " and $1")} ${on.length > 1 ? "start" : "starts"} off after a reinstall. Switch ${on.length > 1 ? "them" : "it"} on again in Settings if you use ${on.length > 1 ? "them" : "it"}.`);
+  // Likewise your own visits: a copy from when they were Counted must not start storing them again.
+  if (!seed.leaveMeOut) { seed.leaveMeOut = true; flagWarn("Your own visits are left out again after a reinstall; set them to Counted in Settings if you want them."); }
+  return seed;
 }
 
 async function settings() {
   step("Choose your sites");
-  const stored = kvGet("config");
+  const stored = await kvGet("config");
   if (stored) {
     done(`Waggle counts: ${stored.sites.join(", ") || "no sites yet"}`);
     note("Change sites, timezone and name in the console: Settings.");
@@ -351,7 +396,7 @@ async function settings() {
   if (existsSync(CONFIG)) {
     const c = checkSeed(readJSON(CONFIG, null));
     done(`using waggle.config.json: ${(c.sites || []).join(", ") || "no sites yet"}`);
-    kvPutConfig(c);
+    await kvPutConfig(c);
     return c;
   }
   const found = await zones();
@@ -366,19 +411,21 @@ async function settings() {
   } else if (found.length) {
     note("Domains on this account:");
     found.forEach((z, i) => say(`    ${DIM(String(i + 1).padStart(2) + ".")} ${z}`));
-    const a = await ask("Which should Waggle count? Numbers like 1 3, “all”, or addresses. Enter skips (add them later in Settings)", { def: found.length === 1 ? "1" : "", kind: "sites", options: found });
-    for (const part of a.split(/[\s,]+/).filter(Boolean)) {
+    // One domain is the default answer, so there Enter counts it and “none” is the way to skip.
+    const a = await ask(`Which should Waggle count? Numbers like 1 3, “all”, or addresses. ${found.length === 1 ? "Enter counts it, “none” skips" : "Enter skips"} (add them later in Settings)`, { def: found.length === 1 ? "1" : "", kind: "sites", options: found });
+    for (const part of a.trim().toLowerCase() === "none" ? [] : a.split(/[\s,]+/).filter(Boolean)) {
       if (part.toLowerCase() === "all") sites.push(...found);
       else if (/^\d+$/.test(part) && found[+part - 1]) sites.push(found[+part - 1]);
       else sites.push(part);
     }
   } else {
     note("No domains on this account yet. That’s fine: add sites later in Settings.");
-    sites = (await ask("Any sites to count now? Addresses like blog.example.com, or Enter to skip", { kind: "sites", options: [] })).split(/[\s,]+/);
+    const a = await ask("Any sites to count now? Addresses like blog.example.com, or Enter to skip", { kind: "sites", options: [] });
+    sites = a.trim().toLowerCase() === "none" ? [] : a.split(/[\s,]+/); // as at the prompt above, and --sites=none
   }
   sites = [...new Set(sites.map(cleanSite).filter(Boolean))];
   const bad = sites.filter((h) => !validSite(h));
-  if (bad.length) warn(`Skipped (not a web address): ${bad.join(", ")}`);
+  if (bad.length) flagWarn(`Skipped (not a web address): ${bad.join(", ")}`);
   sites = sites.filter(validSite);
   if (sites.length > 100) { warn(`Waggle counts up to 100 sites; keeping the first 100 of ${sites.length}.`); sites = sites.slice(0, 100); }
   let tz = "";
@@ -394,7 +441,7 @@ async function settings() {
   const name = AGENT ? (flag("name") || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 60) : await ask("Your name, for the greeting (optional)");
   const c = { name, timezone: tz, sites };
   writeFileSync(CONFIG, JSON.stringify(c, null, 2) + "\n", PRIVATE);
-  kvPutConfig(c);
+  await kvPutConfig(c);
   done("saved. Change these any time in the console: Settings.");
   return c;
 }
@@ -404,7 +451,7 @@ async function settings() {
 // removes only those. guard() runs before storage is made and again before every deploy, so a Worker
 // that appears between runs (a resumed install) is caught too.
 async function scan() {
-  const list = wrangler(["kv", "namespace", "list"], { quiet: true });
+  const list = await wrangler(["kv", "namespace", "list"], { quiet: true });
   let kvs = null;
   try { kvs = JSON.parse(list.out.slice(list.out.indexOf("["))); } catch {}
   if (!list.ok || !Array.isArray(kvs)) die("Couldn’t list the KV stores on this account. Nothing was changed; run it again in a minute.");
@@ -451,40 +498,40 @@ async function ownWorker(name) {
 }
 
 // ── 4. deploy ────────────────────────────────────────────────────────────────
-function namespace(title, key) {
+async function namespace(title, key) {
   if (state[key]) return;
-  const list = wrangler(["kv", "namespace", "list"], { quiet: true });
+  const list = await wrangler(["kv", "namespace", "list"], { quiet: true });
   let found = null;
   try { found = JSON.parse(list.out.slice(list.out.indexOf("["))).find((n) => n.title === title); } catch {}
   if (found) {
     // Reached only when guard() approved adopting this exact store.
-    if (!(state.approved || []).includes(resKey({ kind: "kv", name: title, id: found.id }))) die(`A KV store named ${title} already exists and wasn’t adopted. Run it again to decide about it.`);
+    if (!(state.approved || []).includes(resKey({ kind: "kv", name: title, id: found.id }))) die(`A KV store named ${title} already exists and wasn’t adopted. ${DEPLOY_ONLY || UPDATE ? "Run npm run setup" : "Run it again"} to decide about it.`); // only setup asks; deploy and update would stop here every time
     state[key] = found.id; own("kv:" + title, { id: found.id, how: "adopted" }); done(`reusing ${title}`); return;
   }
-  const r = wrangler(["kv", "namespace", "create", title, "--update-config=false"], { quiet: true });
+  const r = await wrangler(["kv", "namespace", "create", title, "--update-config=false"], { quiet: true });
   const m = r.out.match(/"?id"?\s*[:=]\s*"([0-9a-f]{32})"/);
   if (!m) die(`Couldn’t create the KV namespace ${title}.\n` + r.err);
   state[key] = m[1];
   own("kv:" + title, { id: m[1], how: "created" });
   done(`created ${title}`);
 }
-function kv() {
+async function kv() {
   step("Prepare storage");
-  namespace(KVS.saltKv, "saltKv");
-  namespace(KVS.settingsKv, "settingsKv");
+  await namespace(KVS.saltKv, "saltKv");
+  await namespace(KVS.settingsKv, "settingsKv");
 }
 
 // Seed today's and tomorrow's salts once, on the first run only (before the collector exists). The
 // collector never makes one in a beacon (one writer per day: the hourly cron, and this first seed), so a fresh install counts people from its first visit. Only a key
 // KV confirms is missing is written: a failed read never replaces a salt that may exist.
-function seedSalts(tz) {
+async function seedSalts(tz) {
   for (const key of saltKeys(tz)) {
-    const has = wrangler(["kv", "key", "get", key, "--namespace-id", state.saltKv, "--remote", "--text"], { quiet: true });
+    const has = await wrangler(["kv", "key", "get", key, "--namespace-id", state.saltKv, "--remote", "--text"], { quiet: true });
     const r = saltRead(has, key);
     if (r === "keep") continue;
     if (r === "fail") { flagWarn("Couldn’t check today’s people counter (KV didn’t answer); the collector’s hourly job makes it. People may show as incomplete for up to an hour."); continue; }
     const salt = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
-    const w = wrangler(["kv", "key", "put", key, salt, "--namespace-id", state.saltKv, "--ttl", String(SALT_TTL), "--remote"], { quiet: true });
+    const w = await wrangler(["kv", "key", "put", key, salt, "--namespace-id", state.saltKv, "--ttl", String(SALT_TTL), "--remote"], { quiet: true });
     if (!w.ok) die("Couldn’t prepare today’s people counter (KV write failed). Run setup again.");
   }
 }
@@ -509,10 +556,12 @@ async function subdomain() {
 }
 
 // Analytics Engine has to be switched on once per account, in the dashboard (no API for it).
-async function deployWorker(dir, label) {
+// `stopped` runs whenever the deploy didn't finish, before setup waits or stops.
+async function deployWorker(dir, label, stopped = async () => {}) {
   for (;;) {
-    const r = wrangler(["deploy"], { cwd: join(ROOT, dir), quiet: true });
+    const r = await wrangler(["deploy"], { cwd: join(ROOT, dir), quiet: true });
     if (r.ok) return r;
+    await held(stopped); // a Ctrl+C meanwhile stops once what the deploy left behind is recorded
     if (/10089|enable Analytics Engine/i.test(r.all)) {
       if (AGENT) need("analytics-engine", "in the browser (one click, free)", [
         ["Open Analytics Engine and click Enable:", `https://dash.cloudflare.com/${state.accountId}/workers/analytics-engine`],
@@ -546,6 +595,21 @@ async function collectorNow() {
   const hosts = dom.result.filter((d) => d && d.service === "waggle-collector" && typeof d.hostname === "string").map((d) => d.hostname.toLowerCase());
   return { workersDev: sub.result ? sub.result.enabled !== false : true, hosts: [...new Set(hosts)].sort() };
 }
+// A Worker as Cloudflare lists it now: { tag, created }, null when there is none, undefined when unreadable.
+async function workerNow(name) {
+  const r = await cf(token(), `/accounts/${state.accountId}/workers/scripts`).catch(() => null);
+  return r && r.ok && Array.isArray(r.result) ? scanOf(r.result, []).workers[name] || null : undefined;
+}
+// A first collector deploy that didn't finish: record by identity the Worker it left behind, if any, so only
+// that Worker counts as this folder's own later (an adopted one with the same name keeps the owner's settings).
+// `fresh`: no collector existed before this deploy, so any Worker there now is the one it made.
+async function collectorStopped(fresh) {
+  if (!fresh || state.collectorStarted !== true || state.collectorRoute) return;
+  const w = await workerNow("waggle-collector");
+  if (w === undefined) return; // can't tell: the next run treats it as someone else's
+  if (w) state.collectorHalfMade = w; else state.collectorStarted = false; // nothing was made
+  save();
+}
 async function checkRoute(want) {
   const got = await collectorNow().catch(() => null);
   if (!got) die("The collector is deployed, but its address settings (Custom Domains, workers.dev) couldn’t be read back from Cloudflare to confirm them. Check them in the dashboard (Workers & Pages → waggle-collector → Settings → Domains & Routes), then run it again.");
@@ -570,41 +634,55 @@ async function deploy(stored) {
   if (!route) die("Couldn’t read the collector’s address settings (Custom Domains, workers.dev) from Cloudflare. Nothing was deployed; run it again in a minute.");
   // A first deploy that stopped half way (Analytics Engine still off on a new account) leaves the Worker
   // with workers.dev off. That isn't the owner's choice: until a collector deploy has finished once, it goes public.
-  if (!state.collectorRoute && !process.argv.includes("--adopt") && !route.workersDev && !route.hosts.length) route = { workersDev: true, hosts: [] }; // an adopted collector keeps the owner’s settings
-  if (!route.workersDev && !route.hosts.length) flagWarn("The collector’s workers.dev address is off and it has no Custom Domain; setup keeps it that way, so check your sites reach it through a route of your own.");
-  else if (!route.workersDev || route.hosts.length) note(`keeping the collector’s address: ${route.hosts.join(", ") || "workers.dev"}${route.workersDev ? "" : " (workers.dev off)"}`);
+  // Whose Worker it is comes from the record, not from this run's flags: none existed when this folder started its
+  // first deploy (fresh), and the one that deploy left behind was recorded by identity (collectorStopped). --adopt is
+  // also passed to approve that very Worker, and by hand adoption is typed, so the flag said neither. With no record
+  // (an install begun before this release) it could be an owner's: it keeps its settings, and NO_ADDRESS says what to switch on.
+  const fresh = !!route.fresh;
+  if (fresh) { state.collectorStarted = true; delete state.collectorHalfMade; save(); }
+  const halfMade = !state.collectorRoute && !route.workersDev && !route.hosts.length && !!state.collectorHalfMade
+    && sameWorker(state.collectorHalfMade, await workerNow("waggle-collector"));
+  if (halfMade) route = { workersDev: true, hosts: [] }; // an adopted collector keeps the owner’s settings
+  const NO_ADDRESS = "Waggle can’t tell the collector’s address: its workers.dev address is off and it has no Custom Domain. Add a Custom Domain to waggle-collector (Workers & Pages → waggle-collector → Settings → Domains & Routes) or switch its workers.dev route on, then run this again.";
+  if (!route.workersDev && !route.hosts.length) {
+    // Without an address the console would be deployed pointing at “undefined”: stop before deploying anything.
+    if (!state.collector) die(NO_ADDRESS);
+    flagWarn("The collector’s workers.dev address is off and it has no Custom Domain; setup keeps it that way, so check your sites reach it through a route of your own.");
+  } else if (!route.workersDev || route.hosts.length) note(`keeping the collector’s address: ${route.hosts.join(", ") || "workers.dev"}${route.workersDev ? "" : " (workers.dev off)"}`);
   writeFileSync(join(ROOT, "collector/wrangler.jsonc"), renderCollector(readFileSync(join(ROOT, "collector/wrangler.template.jsonc"), "utf8"), { __SALT_KV_ID__: state.saltKv, __SETTINGS_KV_ID__: state.settingsKv, __ACCOUNT_ID__: state.accountId }, route));
-  let r = await deployWorker("collector", "Collector");
-  await ownWorker("waggle-collector"); // before anything else can fail
+  let r = await deployWorker("collector", "Collector", () => collectorStopped(fresh));
+  await held(() => ownWorker("waggle-collector")); // before anything else can fail, Ctrl+C included
+  delete state.collectorHalfMade;
   state.collectorRoute = { workersDev: route.workersDev, hosts: route.hosts };
   state.collectorDev = urlFrom(r.out) || state.collectorDev || (state.collector && /\.workers\.dev$/.test(state.collector) ? state.collector : "");
   state.collector = collectorUrl({ ...route, devUrl: state.collectorDev }) || state.collector;
   save();
   await checkRoute(route);
-  done(`collector: ${state.collector || "deployed, through your own route (no workers.dev, no Custom Domain)"}`);
+  if (!state.collector) die(NO_ADDRESS); // wrangler printed no workers.dev address
+  done(`collector: ${state.collector}`);
 
   note("the console (private)…");
   render(join(ROOT, "console/wrangler.template.jsonc"), join(ROOT, "console/wrangler.jsonc"), {
     __COLLECTOR_URL__: state.collector, __SETTINGS_KV_ID__: state.settingsKv, __SALT_KV_ID__: state.saltKv, __ACCOUNT_ID__: state.accountId,
   });
   r = await deployWorker("console", "Console");
-  await ownWorker("waggle");
+  await held(() => ownWorker("waggle"));
   state.console = urlFrom(r.out) || state.console;
   save();
-  meSecret();
+  await meSecret();
   done(`console: ${state.console}${DEPLOY_ONLY ? "" : " (locked until the next step)"}`);
 }
 
 // The key that hashes your own network's IP (Settings → Your own visits). Made here, set on both
 // Workers, never printed or written to a file; a rerun keeps the one already set.
-function meSecret() {
+async function meSecret() {
   // Skip only when both Workers really have it (a reinstall or a deleted Worker loses its secrets).
-  const has = (dir) => /"name":\s*"ME_KEY"/.test(wrangler(["secret", "list"], { cwd: join(ROOT, dir), quiet: true }).out);
-  if (state.meKey && has("collector") && has("console")) return;
+  const has = async (dir) => /"name":\s*"ME_KEY"/.test((await wrangler(["secret", "list"], { cwd: join(ROOT, dir), quiet: true })).out);
+  if (state.meKey && await has("collector") && await has("console")) return;
   note("a key for leaving out your own visits…");
   const key = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
   for (const dir of ["collector", "console"]) {
-    const s = wrangler(["secret", "put", "ME_KEY"], { cwd: join(ROOT, dir), input: key, quiet: true });
+    const s = await wrangler(["secret", "put", "ME_KEY"], { cwd: join(ROOT, dir), input: key, quiet: true });
     if (!s.ok) die(`Couldn’t set the key for your own visits on the ${dir}. Run it again.`);
   }
   state.meKey = true;
@@ -677,7 +755,7 @@ async function lock() {
   }
   // The Worker checks Access's token itself too; it stays locked until these two values exist.
   // Set every time (cheap): a secret deleted from the Worker would otherwise lock you out after sign-in.
-  accessSecrets(got);
+  await accessSecrets(got);
   done(`locked: only people your Access policy allows can open it (${got.team})`);
   await checkCollector();
 }
@@ -715,9 +793,9 @@ async function checkCollector() {
 }
 // Redeploys check the same two things setup did, so an update never leaves a false “installed”.
 // The console's own check of Access's token needs the app's audience and team.
-function accessSecrets(got) {
+async function accessSecrets(got) {
   for (const [k, v] of [["ACCESS_AUD", got.aud], ["ACCESS_TEAM", got.team]]) {
-    const s = wrangler(["secret", "put", k], { cwd: join(ROOT, "console"), input: v, quiet: true });
+    const s = await wrangler(["secret", "put", k], { cwd: join(ROOT, "console"), input: v, quiet: true });
     if (!s.ok) die(`Couldn’t set ${k} on the console.\n` + s.err);
   }
   Object.assign(state, { team: got.team, aud: got.aud });
@@ -728,7 +806,7 @@ async function checkLive() {
   const got = await accessNow(3);
   if (!got) die("The console isn’t fully behind Access (its page and its /api/ paths both need it). Open the console’s Access tab in the dashboard, check the policy covers All traffic, then run it again (npm run setup if it was never locked).");
   const ch = accessChange({ aud: state.aud, team: state.team }, got);
-  accessSecrets(got);
+  await accessSecrets(got);
   if (ch !== "same") done(ch === "changed" ? `Access app changed; updated the console’s sign-in check (${got.team})` : `console’s sign-in check set (${got.team})`);
   done("console still locked, /api/ included");
 }
@@ -817,7 +895,7 @@ async function uninstall() {
     else { failed++; say(RED(`  ✗ couldn’t remove a KV store: ${((r && r.errors[0] && r.errors[0].message) || "Cloudflare didn’t answer").slice(0, 200)}`)); }
   }
   if (failed) die("Some stores are left; run npm run uninstall again to finish.");
-  for (const k of ["team", "aud", "installed", "accessShown", "meKey", "adopted", "approved", "pendingAdopt", "owned", "collectorRoute", "collectorDev"]) delete state[k];
+  for (const k of ["team", "aud", "installed", "accessShown", "meKey", "adopted", "approved", "pendingAdopt", "owned", "collectorRoute", "collectorDev", "collectorStarted", "collectorHalfMade", "warnings"]) delete state[k];
   save();
   say(`\n${GREEN(B("✓ Waggle is removed."))} ${DIM("Your waggle.config.json stays here if you install again.")}`);
 }
@@ -827,11 +905,13 @@ const donePayload = (sites) => ({ console: state.console, collector: state.colle
 // ── run ──────────────────────────────────────────────────────────────────────
 (async () => {
   say(B(UNINSTALL ? "Waggle uninstall" : UPDATE ? "Waggle update" : "Waggle setup"));
-  checkWranglerEnv();
   // One run per checkout: two at once could both deploy, or both record what they made.
   if (!takeLock(LOCK)) die("Another Waggle setup is already running in this folder. Let it finish (or stop it), then run this again.");
+  LOCKED = true; // from here every stop reaches the setup page (a refused run above tells it nothing)
   process.on("exit", () => releaseLock(LOCK));
+  checkWranglerEnv();
   state = readState();
+  for (const w of Array.isArray(state.warnings) ? state.warnings : []) if (typeof w === "string" && !WARNINGS.includes(w)) WARNINGS.push(w); // from runs that stopped for the person
   try { if (existsSync(STATE)) chmodSync(STATE, 0o600); } catch {} lockDown(); // owner-only, also for files from older versions
   if (!UNINSTALL && !UPDATE && !DEPLOY_ONLY) { STEPS = 5; note("Five steps, about 5 minutes. Lines marked ▶ are yours to do; ? asks you something."); }
   if (PAGE) {
@@ -850,26 +930,28 @@ const donePayload = (sites) => ({ console: state.console, collector: state.colle
   if (UNINSTALL) return uninstall();
   if (DEPLOY_ONLY) {
     if (!state.saltKv) die("Run npm run setup first.");
-    kv(); // installs from before Settings get their settings store here
-    let stored = kvGet("config");
-    if (!stored && existsSync(CONFIG)) { stored = checkSeed(readJSON(CONFIG, null)); kvPutConfig(stored); done("moved waggle.config.json into Settings"); }
+    await kv(); // installs from before Settings get their settings store here
+    let stored = await kvGet("config");
+    if (!stored && existsSync(CONFIG)) { stored = checkSeed(readJSON(CONFIG, null)); await kvPutConfig(stored); done("moved waggle.config.json into Settings"); }
     await deploy(stored);
     await checkLive();
+    delete state.warnings; save(); // they reach the person below
     say(`\n${GREEN(B("✓ Deployed"))}${state.console ? "  " + LINK(state.console) : ""}`);
     if (AGENT) say(`WAGGLE_DONE ${JSON.stringify(donePayload((stored || {}).sites || []))}`);
+    else say(`  ${DIM("Script line")}  ${donePayload([]).snippet}`); // the README's “prints the new script line”: after a move to a Custom Domain the sites need it
     return;
   }
   await guard();
-  kv();
+  await kv();
   const c = await settings();
   // Salts have two writers only: this first seed, before any collector exists, and the collector's
   // hourly cron after. A resumed setup with a collector already deployed leaves them to the cron.
-  if (!state.collector && !(state.owned && state.owned["worker:waggle-collector"])) seedSalts(c.timezone || "UTC");
+  if (!state.collector && !(state.owned && state.owned["worker:waggle-collector"])) await seedSalts(c.timezone || "UTC");
   else note("people counter: kept by the collector’s hourly job");
   await deploy(c);
   await lock();
 
-  state.installed = true; save();
+  state.installed = true; delete state.warnings; save(); // they reach the person below
   say(`\n${GREEN(B("✓ Waggle is installed"))}`);
   say(`  ${DIM("Your console")}  ${LINK(state.console)}`);
   say(`  ${DIM("Sign in with")}  your Cloudflare login`);

@@ -58,16 +58,20 @@ function tokenPart(p) {
   return false;
 }
 export function idLike(seg) {
-  const d = decode(String(seg || ""));
+  const raw = String(seg || ""), d = decode(raw);
   if (!d) return false;
-  if (d.includes("@")) return true; // email addresses in invite or unsubscribe links
-  if (UUID.test(d)) return true;
-  if (/^\+?\d{7,}$/.test(d)) return true; // a long number on its own (order ids, phone numbers); /2026 and /12345 stay
+  const broken = raw.includes("%") && d === raw; // a valid escape always changes the string, so this one failed to decode
+  if (broken && /%40/i.test(raw)) return true; // an encoded @ that can't be read: treated as an address
+  if (d.lastIndexOf("@") > 0) return true; // email addresses in invite or unsubscribe links; /@handle and /@scope/pkg are names
+  if (d[0] === "@" && (broken || !/^@[A-Za-z0-9][A-Za-z0-9._-]*$/.test(d))) return true; // only a clean handle or scope keeps its @
+  const t = d.replace(/^@/, ""); // a leading @ is judged by what follows it: /@a8Kz2Q is still a token
+  if (UUID.test(t)) return true;
+  if (/^\+?\d{7,}$/.test(t)) return true; // a long number on its own (order ids, phone numbers); /2026 and /12345 stay
   // A long lowercase run with digits and no separator (/invite/abcdefghijklmnop123456aa): a code, not a slug.
-  if (/^[a-z0-9]{20,}$/.test(d) && (d.match(/\d/g) || []).length >= 4) return true;
+  if (/^[a-z0-9]{20,}$/.test(t) && (t.match(/\d/g) || []).length >= 4) return true;
   // JWT-like: two or three dotted base64url parts, each long (index.html and v1.2.3 stay)
-  if (/^[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]{6,})?$/.test(d) && /\d/.test(d) && /[A-Z]/.test(d) && /[a-z]/.test(d)) return true;
-  return d.split(/[-_.~+,;=:]/).some(tokenPart);
+  if (/^[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]{6,})?$/.test(t) && /\d/.test(t) && /[A-Z]/.test(t) && /[a-z]/.test(t)) return true;
+  return t.split(/[-_.~+,;=:]/).some(tokenPart);
 }
 
 export function cleanPath(p) {
@@ -76,7 +80,8 @@ export function cleanPath(p) {
     .replace(/[\s\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, "").slice(0, 300); // no whitespace or control characters
 
   if (!s.startsWith("/")) s = "/" + s;
-  s = s.split("/").map((seg) => (idLike(seg) ? "*" : seg)).join("/");
+  // A kept handle or scope is stored as it reads (@babel, not %40babel), so both spellings are one page.
+  s = s.split("/").map((seg) => (idLike(seg) ? "*" : decode(seg)[0] === "@" ? decode(seg) : seg)).join("/");
   return s.slice(0, 200) || "/";
 }
 

@@ -113,6 +113,16 @@ test("ordered steps choose the first later match within the same day", () => {
   assert.equal(JSON.stringify(data).includes('"person"'), false);
 });
 
+test("a page step typed with an encoded @ matches the page as the collector stores it, old rows too", () => {
+  // the collector now stores /package/%40babel/core as /package/@babel/core; rows from before it keep the %40
+  const stored = page("/package/@babel/core"), old = page("/package/%40babel/core");
+  const data = funnelRows([
+    hit(d, 1, "a", a), hit(d, 2, "a", stored), hit(d, 1, "b", a), hit(d, 2, "b", old),
+  ], [], x, "2026-12-10");
+  for (const step of [old, stored, page("/package/%40babel/*")]) assert.deepEqual(funnelStats(data, funnel([a, step])).counts, [2, 2], step.key); // was [2, 1] for each
+  assert.deepEqual(funnelCatalog(data).filter((s) => s.kind === "page").map((s) => s.key).sort(), ["/package/@babel/core", "/pricing"]); // one page, as it reads
+});
+
 test("visits restart at arrivals and never borrow a later visit’s steps", () => {
   const data = funnelRows([
     hit(d, 1, "a", page("/"), { visit: "1" }), hit(d, 2, "a", a),
@@ -398,4 +408,37 @@ test("an event sent both per person and dated in the period keeps its plain orde
   assert.deepEqual(names(rows), [["signup → checkout", [3, 3]]]); // was no suggestion (checkout → signup [3, 4], dropped)
   // two checkout-only people: was checkout → signup [5, 4], a cohort count read as people
   assert.ok(!names([...rows, at(1, "d", "checkout"), at(1, "e", "checkout")]).some(([n]) => n === "checkout → signup"));
+});
+
+test("suggestions score every pair: a third event does not push out the busiest path", () => {
+  const d = "2026-12-05", rows = []; let t = Date.parse(d + "T08:00:00Z");
+  const add = (person, o) => rows.push({ t: (t += 1000), d, person, path: "", event: "", visit: "", country: "GB", device: "desktop", ...o });
+  for (let i = 0; i < 40; i++) {
+    const p = "p" + i; add(p, { path: "/", visit: "1" });
+    if (i < 30) add(p, { path: "/pricing" });
+    if (i < 12) add(p, { path: "/docs" });
+    if (i < 8) add(p, { path: "/blog" });
+    if (i < 4) for (let k = 0; k < 9; k++) add(p, { path: "/docs", event: "scroll_depth" });
+    if (i < 3) for (let k = 0; k < 8; k++) add(p, { path: "/docs", event: "copy_code" });
+    if (i >= 20 && i < 30) add(p, { path: "/pricing", event: "signup" });
+  }
+  const offered = funnelSuggestions(funnelRows(rows, [], x, "2026-12-10")).map((s) => [s.name, s.counts]);
+  assert.deepEqual(offered[0], ["/ → /pricing", [40, 30]]); // 3 events × 4 pages filled the 12 places: this pair was never scored
+});
+
+test("suggestions score every pair: the event → event pair, built last of 26, is offered", () => {
+  const d = "2026-12-05", rows = []; let t = Date.parse(d + "T08:00:00Z");
+  const add = (person, o) => rows.push({ t: (t += 1000), d, person, path: "", event: "", visit: "", country: "GB", device: "desktop", ...o });
+  for (let i = 0; i < 40; i++) { // 4 pages, and 4 events a few page visitors send
+    const p = "p" + i; add(p, { path: "/", visit: "1" });
+    if (i < 30) add(p, { path: "/pricing" });
+    if (i < 12) add(p, { path: "/docs" });
+    if (i < 8) add(p, { path: "/blog" });
+    if (i < 2) for (const e of ["copy_code", "scroll_depth", "video_play", "share"]) add(p, { path: "/docs", event: e });
+  }
+  for (let i = 0; i < 35; i++) { add("q" + i, { event: "trial" }); add("q" + i, { event: "checkout" }); } // the busiest path, with no page view
+  // 6 events × 4 pages fill places 0–23, then / → /pricing and last trial → checkout: every cut of 25 or fewer lost it
+  const offered = funnelSuggestions(funnelRows(rows, [], x, "2026-12-10")).map((s) => [s.name, s.counts]);
+  assert.deepEqual(offered[0], ["trial → checkout", [35, 35]]);
+  assert.deepEqual(offered[1], ["/ → /pricing", [40, 30]]);
 });

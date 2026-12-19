@@ -149,7 +149,8 @@ async function call(params, env, cfg, version, now) {
     // One exact value per filter here: a comma or % in it is part of the value, not the console's list
     // syntax (shared/filters.js), so it is escaped before the shared parser splits on commas.
     const f = object(raw) && Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, MULTI.includes(k) && typeof v === "string" ? joinF([v]) : v]));
-    if (!f || Object.entries(f).some(([k, v]) => !Object.hasOwn(filters, k) || typeof v !== "string") ||
+    // …and only a path can hold one: a.com,b.com or US,DE is a list, which this tool doesn't take.
+    if (!f || Object.entries(raw).some(([k, v]) => !Object.hasOwn(filters, k) || typeof v !== "string" || (k !== "fp" && v.includes(","))) ||
         !parseFilters(f, cfg.sites) || !Number.isInteger(limit) || limit < 1 || limit > 50)
       return toolError("Check the Live filters and choose a limit from 1 to 50.");
     cost = cfg.sites.length ? 1 : 0;
