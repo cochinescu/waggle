@@ -191,20 +191,24 @@ test("one setup run per checkout: a lock file, stale locks taken over", () => {
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
-test("update checks origin and stops before touching any tracked edits or a failed status", () => {
+test("update checks origin first, restores an npm-rewritten lockfile alone and stops for anything else", () => {
   const src = readFileSync(new URL("../scripts/setup.mjs", import.meta.url), "utf8");
-  const run = new Function("spawnSync", "onlyLockfile", "officialRemote", "step", "existsSync", "join", "ROOT", "die",
+  const run = new Function("spawnSync", "onlyLockfile", "officialRemote", "step", "existsSync", "join", "ROOT", "die", "note", "readJSON",
     src.slice(src.indexOf("function update()"), src.indexOf("async function uninstall()")) + "update()");
-  for (const status of [" M package-lock.json", "M  package-lock.json", "MM package-lock.json", " M package.json", null, "fork"]) {
+  const lock = [" M package-lock.json\n", "M  package-lock.json", "MM package-lock.json\r\n"];
+  for (const status of [...lock, "", " M package.json", " M package-lock.json\n M scripts/setup.mjs\n", null, "fork"]) {
     const calls = [];
     const git = (_, args) => {
-      calls.push(args[0]);
+      calls.push(args.join(" "));
       if (args[0] === "remote") return { status: 0, stdout: status === "fork" ? "fork" : "git@github.com:marele/waggle.git" };
-      return { status: status === null ? 1 : 0, stdout: status || "" };
+      if (args[0] === "status") return { status: status === null ? 1 : 0, stdout: status || "" };
+      return { status: args[0] === "pull" ? 1 : 0, stdout: "" }; // the pull ends the run here
     };
-    assert.throws(() => run(git, onlyLockfile, officialRemote, () => {}, () => true, () => "", ".", (s) => { throw Error(s); }),
-      status === "fork" ? /origin/ : status === null ? /git status/ : /stash/);
-    assert.deepEqual(calls, status === "fork" ? ["remote"] : ["remote", "status"]);
+    const pulls = status === "" || lock.includes(status);
+    assert.throws(() => run(git, onlyLockfile, officialRemote, () => {}, () => true, () => "", ".", (s) => { throw Error(s); }, () => {}, () => ({})),
+      status === "fork" ? /origin/ : status === null ? /git status/ : pulls ? /Couldn’t pull/ : /stash/);
+    assert.deepEqual(calls, ["remote get-url origin", ...(status === "fork" ? [] : ["status --porcelain --untracked-files=no"]),
+      ...(lock.includes(status) ? ["checkout -- package-lock.json"] : []), ...(pulls ? ["pull --ff-only origin main"] : [])]);
   }
 });
 

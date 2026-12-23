@@ -833,8 +833,11 @@ function update() {
   if (origin.status !== 0 || !officialRemote(origin.stdout)) die("This folder’s git origin isn’t github.com/marele/waggle, so its updates can’t be trusted. Nothing was changed.");
   const dirty = git(["status", "--porcelain", "--untracked-files=no"]);
   if (dirty.status !== 0) die("Couldn’t check for local changes. Run git status before updating.");
-  if (onlyLockfile(dirty.stdout)) die("Local changes to package-lock.json need to be committed or stashed before updating.");
-  if (dirty.stdout.trim()) die("You have local changes to Waggle’s files. Commit or stash them, then run npm run update again.");
+  if (onlyLockfile(dirty.stdout)) {
+    // npm rewrote package-lock.json (an `npm install` instead of `npm ci`): put it back, then pull.
+    git(["checkout", "--", "package-lock.json"]);
+    note("put package-lock.json back as released (npm had rewritten it)");
+  } else if (dirty.stdout.trim()) die("You have local changes to Waggle’s files. Commit or stash them, then run npm run update again.");
   const before = readJSON(join(ROOT, "package.json"), {}).version;
   // Pull Waggle's own main explicitly (never whatever upstream the branch tracks).
   const pull = spawnSync("git", ["pull", "--ff-only", "origin", "main"], { cwd: ROOT, stdio: "inherit" });
