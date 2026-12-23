@@ -1911,7 +1911,8 @@
     const now = Date.now();
     // Use the existing refresh for the local day boundary, still respecting the read budget.
     const midnight = +nParse(dayAdd(last.range.today, 1) + "T00:00");
-    const fullDue = lastFull ? Math.min(lastFull + FULL_EVERY, midnight) : now;
+    // Once per boundary: a clock ahead of the server's passes midnight while the server still says yesterday.
+    const fullDue = !lastFull ? now : lastFull < midnight ? Math.min(lastFull + FULL_EVERY, midnight) : lastFull + FULL_EVERY;
     let kind = "full", at = Math.max(fullDue, nextRoom(plan()));
     if (waitingNow()) {
       const light = Math.max(now + LIGHT_EVERY, nextRoom(LIGHT + plan())); // always leave room for the next full refresh

@@ -138,3 +138,24 @@ test("note times follow the shared clock-change rules", async () => {
     assert.equal(+parse(day + "T0" + hour + ":30"), +atLocal(day, hour, 30, 0, timezone));
   }
 });
+
+test("the midnight refresh runs once when the server is still on yesterday", async () => {
+  const { atLocal } = await import("../shared/clean.js");
+  const code = src.slice(src.indexOf("const nTz ="), src.indexOf("const sortNotes =")) + line("const dayParse = ") + "\n" + line("const dayAdd = ")
+    + "\n" + span("function schedule() {", "Math.max(0, at - now));") + "\n}\nschedule";
+  const midnight = +atLocal("2026-12-23", 0, 0, 0, "Europe/Bucharest"), MIN = 60e3;
+  // now and the last full read, in ms from the browser's midnight; range.today is still the 22nd.
+  const next = (now, lastFull) => {
+    let delay = null;
+    class Clock extends Date { constructor(...a) { super(...(a.length ? a : [midnight + now])); } static now() { return midnight + now; } }
+    runInNewContext(code, { Date: Clock, last: { timezone: "Europe/Bucharest", range: { includesNow: true, today: "2026-12-22" } }, lastFull: midnight + lastFull,
+      FULL_EVERY: 10 * MIN, LIGHT: 1, LIGHT_EVERY: 30e3, q: { v: "" }, funnel: null, failed: false, document: { hidden: false }, timer: 0, clearTimeout() {},
+      setTimeout: (_, ms) => { delay = ms; }, liveNext() {}, nextRoom: () => 0, plan: () => 8, waitingNow: () => false, cache: new Map(), dk: () => "", load() {} })();
+    return delay;
+  };
+  assert.equal(next(-30 * MIN, -30 * MIN), 10 * MIN); // far from midnight: every 10 minutes
+  assert.equal(next(-3 * MIN, -3 * MIN), 3 * MIN); // near it: at midnight
+  assert.equal(next(MIN, -3 * MIN), 0); // midnight passed since the last read: now
+  assert.equal(next(0, 0), 10 * MIN); // read at midnight and the server still says yesterday: wait, don't loop
+  assert.equal(next(24 * 60 * MIN, 24 * 60 * MIN), 10 * MIN); // a browser clock a day ahead
+});
