@@ -667,3 +667,12 @@ test("verify checks the script once and continues past an interrupted site respo
     assert.equal(scripts, 1);
   }
 });
+
+test("verify finds a Waggle tag whose type an optimizer or consent tool rewrote", async () => {
+  const src = readFileSync(new URL("../scripts/verify.mjs", import.meta.url), "utf8");
+  const active = new Function(src.slice(src.indexOf("function activeScript("), src.indexOf("const esc =")) + "return activeScript")();
+  const found = (type) => active(`src="https://collector.example/w.js"${type == null ? "" : ` type="${type}"`}`, "https://ok.example/") !== "";
+  for (const type of [null, "", "module", "text/javascript", "application/ecmascript", "text/javascript; charset=utf-8",
+    "3f1a2b4c5d6e7f8091a2b3c4-text/javascript", "text/partytown", "text/plain"]) assert.equal(found(type), true, String(type));
+  for (const type of ["application/json", "application/ld+json", "importmap", "speculationrules", "text/template", "text/x-handlebars-template", "text/html"]) assert.equal(found(type), false, type);
+});

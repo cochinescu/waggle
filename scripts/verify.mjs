@@ -37,7 +37,8 @@ function activeScript(attrs, page) {
   const fields = {};
   for (const [, name, quoted, single, plain] of attrs.matchAll(/(?:^|\s)([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g))
     fields[name.toLowerCase()] ??= (quoted ?? single ?? plain).trim();
-  if (!fields.src || (fields.type && !/^(?:module|(?:text|application)\/(?:java|ecma)script)$/i.test(fields.type))) return "";
+  // Data blocks never run. Other types count: optimizers and consent tools rewrite them and run the tag later.
+  if (!fields.src || /json\b|^importmap$|^speculationrules$|template|^text\/html\b/i.test(fields.type || "")) return "";
   try {
     const url = new URL(fields.src, page);
     return url.pathname === "/w.js" ? `<script src="${url.origin}/w.js">` : "";
